@@ -18,6 +18,7 @@
 
   Task hooks — later tasks slot into the marked sections below:
     - Task 02  persistence: Save/Load flashr-data.json + localStorage mirror.
+               DONE — see script section 4 ("Persistence") below.
     - Task 03  deck list behavior: create / rename / delete decks, open a deck.
     - Task 04  deck page behavior: card table — add / edit / delete / move Cards,
                start a review Session.
@@ -44,6 +45,7 @@
       --color-accent: #2f6fed;
       --color-accent-text: #ffffff;
       --color-danger: #b3261e;
+      --color-danger-bg: #fdecea;
 
       /* spacing */
       --space-1: 4px;
@@ -133,11 +135,77 @@
       margin: 0;
       padding: 0;
     }
+
+    /* ==========================================================
+       Persistence UI (Task 02) — unsaved-changes indicator in
+       the header, Save/Load controls + data-error banner on the
+       deck-list screen.
+       ========================================================== */
+    [hidden] { display: none !important; }
+
+    .app-header-row {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-3);
+    }
+
+    .unsaved-indicator {
+      font-size: 13px;
+      color: var(--color-danger);
+      white-space: nowrap;
+    }
+
+    .data-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .btn {
+      font: inherit;
+      font-size: 14px;
+      padding: var(--space-1) var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text);
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    .btn-primary {
+      background: var(--color-accent);
+      border-color: var(--color-accent);
+      color: var(--color-accent-text);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.1);
+      color: var(--color-accent-text);
+    }
+
+    .data-error {
+      margin: 0 0 var(--space-4);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--color-danger);
+      border-radius: var(--radius-sm);
+      background: var(--color-danger-bg);
+      color: var(--color-danger);
+      font-size: 14px;
+    }
   </style>
 </head>
 <body>
   <header class="app-header">
-    <h1>Flashr</h1>
+    <div class="app-header-row">
+      <h1>Flashr</h1>
+      <!-- Task 02: visible whenever state differs from the last save/load. -->
+      <span id="unsaved-indicator" class="unsaved-indicator" role="status" hidden>Unsaved changes</span>
+    </div>
     <p class="tagline">Build Decks, fill them with Cards, memorize them in self-graded review Sessions.</p>
   </header>
 
@@ -145,15 +213,24 @@
 
     <!-- ========================================================
          Screen 1 — Deck list (home)
-         Task 02 hooks: Save to file / Load from file controls.
+         Task 02: Save to file / Load from file controls are live
+         here (plain anchor download + <input type="file"> — no
+         File System Access API, works over file://).
          Task 03 hooks: create / rename / delete decks, open a deck.
          ======================================================== -->
     <section id="screen-deck-list" class="screen is-active" aria-label="Deck list">
       <div class="screen-head">
         <h2>Decks</h2>
         <!-- Task 03: "New deck" form/button hooks in here. -->
-        <!-- Task 02: Save / Load controls hook in here. -->
+        <!-- Task 02: Save / Load controls (live). -->
+        <div class="data-controls">
+          <button type="button" id="save-to-file" class="btn btn-primary">Save to file</button>
+          <button type="button" id="load-from-file" class="btn">Load from file</button>
+          <input type="file" id="load-from-file-input" accept=".json,application/json" hidden>
+        </div>
       </div>
+      <!-- Task 02: user-visible error banner for failed loads (malformed / wrong-version files). -->
+      <p class="data-error" id="data-error" role="alert" hidden></p>
       <p class="empty-state" id="deck-list-empty">No decks yet.</p>
       <ul class="deck-list" id="deck-list"><!-- Task 03: deck rows render here. --></ul>
     </section>
@@ -230,8 +307,9 @@
          { ok: false, errors: [ ...strings ] } malformed input or a
                                                wrong version.
 
-       Task 02 (Load from file) must JSON.parse the file, pass the
-       result here, and reject the load gracefully on ok === false.
+       Task 02's Load from file does exactly that: JSON.parse the file,
+       pass the result here, and reject the load gracefully on
+       ok === false (see section 4, "Persistence").
        ========================================================== */
 
     function isPlainObject(value) {
@@ -384,13 +462,277 @@
     }
 
     /* ==========================================================
-       4. Init + self-checks
+       4. Persistence — save/load, localStorage mirror,
+          unsaved-work protection
+       ----------------------------------------------------------
+       flashr-data.json is the source of truth:
+
+         - "Save to file" downloads it via a plain anchor + Blob
+           (works over file:// — no server; the File System Access
+           API is deliberately not used).
+         - "Load from file" reads one back through the <input
+           type="file"> on the deck-list screen, JSON.parse's it,
+           and validates with validateState() above — there is no
+           second validator. Malformed or wrong-version files are
+           rejected gracefully: clear user-visible error, current
+           state untouched.
+
+       localStorage is only a convenience mirror: written on every
+       mutation, restored on open. Load preference is simple and
+       predictable — an explicit Load always wins; otherwise the
+       mirror (autosave) is restored. Every localStorage access is
+       guarded: blocked storage or quota failures degrade to
+       in-memory state + explicit Save, never crash.
+
+       Unsaved-work protection: `dirty` tracks whether state
+       differs from the last save/load. While dirty, the header
+       indicator is visible and closing the tab triggers the
+       beforeunload nudge.
+       ========================================================== */
+
+    const SAVE_FILENAME = "flashr-data.json";
+    const STORAGE_KEY = "flashr.state.v1";
+
+    /** True when state differs from the last save/load. */
+    let dirty = false;
+
+    function isDirty() {
+      return dirty;
+    }
+
+    function markDirty() {
+      dirty = true;
+      updateUnsavedIndicator();
+    }
+
+    function markSaved() {
+      dirty = false;
+      updateUnsavedIndicator();
+    }
+
+    function updateUnsavedIndicator() {
+      const el = document.getElementById("unsaved-indicator");
+      if (el) el.hidden = !dirty;
+    }
+
+    /** The canonical on-disk form of state (readable, 2-space indent). */
+    function serializeState() {
+      return JSON.stringify(state, null, 2);
+    }
+
+    /* ---- Save to file (plain download; no File System Access API) ---- */
+
+    function saveToFile() {
+      // Belt-and-braces: never download a payload we would reject on load.
+      const precheck = validateState(state);
+      if (!precheck.ok) {
+        console.error("Flashr: refusing to save — state failed validation:", precheck.errors);
+        return { ok: false, errors: precheck.errors };
+      }
+      const blob = new Blob([serializeState()], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = SAVE_FILENAME;
+      document.body.appendChild(link);
+      link.click(); // plain anchor download — works over file://
+      link.remove();
+      // Give the browser a moment to claim the blob before revoking it.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      markSaved(); // the downloaded file now matches state
+      return { ok: true, filename: SAVE_FILENAME };
+    }
+
+    /* ---- Load from file ---- */
+
+    function showDataError(message) {
+      const el = document.getElementById("data-error");
+      if (el) {
+        el.textContent = message;
+        el.hidden = false;
+      }
+      return { ok: false, errors: [message] };
+    }
+
+    function clearDataError() {
+      const el = document.getElementById("data-error");
+      if (el) {
+        el.textContent = "";
+        el.hidden = true;
+      }
+    }
+
+    /** Read a File's text via FileReader (works over file://). */
+    function readFileAsText(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error || new Error("Could not read the file."));
+        reader.readAsText(file);
+      });
+    }
+
+    /**
+     * Parse + validate + apply a JSON string — the Load path minus the
+     * file reading. On any problem the current state is left untouched
+     * and a clear error is shown; nothing throws.
+     *
+     * @param {string} text - contents of a flashr-data.json.
+     * @returns {{ ok: true } | { ok: false, errors: string[] }}
+     */
+    function loadFromText(text) {
+      clearDataError();
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return showDataError("That file is not valid JSON — current data untouched.");
+      }
+      const check = validateState(parsed);
+      if (!check.ok) {
+        return showDataError(
+          `That file is not valid Flashr data — current data untouched: ${check.errors.join(" ")}`
+        );
+      }
+      applyLoadedState(parsed);
+      markSaved(); // an explicit load wins: state now matches the file
+      mirrorSave(); // keep the convenience mirror in sync
+      return { ok: true };
+    }
+
+    /** Load a File chosen via <input type="file">. Never throws. */
+    async function loadFromFile(file) {
+      clearDataError();
+      let text;
+      try {
+        text = await readFileAsText(file);
+      } catch (err) {
+        const reason = err && err.message ? err.message : String(err);
+        return showDataError(`Could not read that file — current data untouched: ${reason}`);
+      }
+      return loadFromText(text);
+    }
+
+    /** Replace the live state's contents in place (keeps the `state` reference). */
+    function applyLoadedState(loaded) {
+      state.version = loaded.version;
+      state.decks = loaded.decks;
+      state.cards = loaded.cards;
+    }
+
+    /* ---- localStorage mirror (convenience only, never the source of truth) ---- */
+
+    function mirrorSave() {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        // Blocked storage / quota exceeded: degrade to in-memory +
+        // explicit Save. Never crash.
+        console.warn(
+          "Flashr: could not write the localStorage mirror:",
+          err && err.message ? err.message : err
+        );
+      }
+    }
+
+    /**
+     * @returns the mirrored state, or null when there is no usable
+     * mirror (missing, unreadable, malformed, or wrong version).
+     */
+    function mirrorRead() {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw === null) return null;
+        const parsed = JSON.parse(raw);
+        const check = validateState(parsed);
+        if (!check.ok) {
+          console.warn("Flashr: ignoring an invalid localStorage mirror:", check.errors);
+          return null;
+        }
+        return parsed;
+      } catch (err) {
+        console.warn(
+          "Flashr: could not read the localStorage mirror:",
+          err && err.message ? err.message : err
+        );
+        return null;
+      }
+    }
+
+    /* ---- Unsaved-changes nudge on close ---- */
+
+    window.addEventListener("beforeunload", (event) => {
+      if (!dirty) return;
+      // Both are required for the browser's confirmation prompt:
+      // cancel the event and set a non-empty returnValue.
+      event.preventDefault();
+      event.returnValue = "You have unsaved changes in Flashr.";
+    });
+
+    /* ---- The one mutation path ---- */
+
+    /**
+     * The minimal programmatic mutation path (no mutation UI exists
+     * yet — Task 03+ deck/card operations go through here):
+     *
+     *   Flashr.mutate((s) => { s.decks.push({ id: "<uuid>", name: "..." }); });
+     *
+     * `fn` must mutate `state` in place (mutating `s` is fine; do not
+     * rebind the outer `state` variable) and must leave it valid —
+     * domain rules (e.g. deck-name uniqueness) are the caller's job,
+     * checked before mutating. On success the state is marked dirty,
+     * the mirror is refreshed, and the indicator updates.
+     */
+    function mutate(fn) {
+      fn(state);
+      markDirty();
+      mirrorSave();
+      return state;
+    }
+
+    /* ---- Wire up the deck-list controls ---- */
+
+    (function wirePersistenceControls() {
+      const saveBtn = document.getElementById("save-to-file");
+      const loadBtn = document.getElementById("load-from-file");
+      const loadInput = document.getElementById("load-from-file-input");
+
+      if (saveBtn) {
+        saveBtn.addEventListener("click", () => {
+          const result = saveToFile();
+          if (!result.ok) {
+            showDataError("Could not save: current state failed validation.");
+          }
+        });
+      }
+
+      if (loadBtn && loadInput) {
+        loadBtn.addEventListener("click", () => loadInput.click());
+        loadInput.addEventListener("change", () => {
+          const file = loadInput.files && loadInput.files[0];
+          loadInput.value = ""; // allow re-selecting the same file later
+          if (file) {
+            // Async; failures surface through the #data-error banner.
+            loadFromFile(file);
+          }
+        });
+      }
+    })();
+
+    /* ==========================================================
+       5. Init + self-checks
        ----------------------------------------------------------
        The initial empty state must always validate and survive a
        JSON round trip; if either fails, something in this file is
-       broken. Task 02 replaces this bootstrap with the real
-       load order: localStorage restore on open, explicit Load
-       always wins.
+       broken.
+
+       Load order on open (Task 02): restore the localStorage mirror
+       when it holds valid v1 data — a restore counts as a load, so
+       the app opens clean. An explicit Load (the button) always wins
+       afterwards. There is no silent file read on open (file://
+       forbids it): flashr-data.json stays the source of truth the
+       user loads/saves deliberately. A missing, unreadable, or
+       corrupt mirror is simply ignored — the app starts empty.
        ========================================================== */
 
     (function init() {
@@ -405,12 +747,36 @@
       if (!roundTrip.ok) {
         console.error("Flashr: state is not JSON-serializable:", roundTrip.errors);
       }
+
+      // Restore the convenience mirror (never the source of truth).
+      const restored = mirrorRead();
+      if (restored) {
+        applyLoadedState(restored);
+        markSaved(); // a mirror restore counts as a load — open clean
+      }
+      updateUnsavedIndicator(); // safety: the indicator starts hidden
     })();
 
     // Debug/test handle for the console. Try, for example:
     //   Flashr.validateState({ version: 2, decks: [], cards: [] })
     //   Flashr.showScreen("review")
-    window.Flashr = { SCHEMA_VERSION, state, validateState, showScreen };
+    //   Flashr.mutate((s) => { s.decks.push({ id: "d1", name: "Test" }) })
+    //   Flashr.isDirty()
+    window.Flashr = {
+      SCHEMA_VERSION,
+      state,
+      validateState,
+      showScreen,
+      // Persistence (Task 02):
+      mutate,
+      saveToFile,
+      loadFromText,
+      loadFromFile,
+      mirrorRead,
+      isDirty,
+      SAVE_FILENAME,
+      STORAGE_KEY,
+    };
   </script>
 </body>
 </html>
