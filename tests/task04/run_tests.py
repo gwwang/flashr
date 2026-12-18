@@ -19,6 +19,13 @@ Acceptance criteria mapped:
 """
 import os, re, shutil, subprocess, sys, tempfile
 
+# Python version pin: this harness is developed and tested on Python
+# 3.9.x (stdlib only — see tests/.python-version). Fail early with a
+# clear message instead of a cryptic crash on an older interpreter.
+if sys.version_info < (3, 9):
+    sys.exit("Flashr tests need Python >= 3.9 (pinned: 3.9.6, see tests/.python-version); "
+             "this interpreter is " + sys.version.split()[0])
+
 # Portable paths: the repo root is derived from this file's location
 # (tests/taskNN/run_tests.py -> repo root). Override the Chrome binary
 # with FLASHR_CHROME and the scratch dir with FLASHR_SCRATCH if needed.

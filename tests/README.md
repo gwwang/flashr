@@ -7,7 +7,12 @@ shipping any change.
 
 ## Requirements
 
-- **python3** (stdlib only — no pip installs)
+- **Python 3.9+**, pinned to **3.9.6** in `.python-version` (the exact
+  version this suite is tested against; harnesses and `run_all.py`
+  refuse to run on older interpreters with a clear error, and newer
+  ones should work — stdlib only — but are untested). Stdlib only,
+  no pip installs. If you use pyenv/uv, it will pick up the pin
+  automatically when you `cd` into `tests/`.
 - **Google Chrome** (default path `/Applications/Google Chrome.app/...`;
   override with `FLASHR_CHROME=/path/to/chromium-binary` for any
   Chromium-based browser, e.g. Edge)

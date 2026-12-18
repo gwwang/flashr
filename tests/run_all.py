@@ -15,6 +15,13 @@ import os
 import subprocess
 import sys
 
+# Python version pin: this suite is developed and tested on Python 3.9.x
+# (stdlib only — see tests/.python-version). Fail early with a clear
+# message instead of letting sub-harnesses die with cryptic errors.
+if sys.version_info < (3, 9):
+    sys.exit("Flashr tests need Python >= 3.9 (pinned: 3.9.6, see tests/.python-version); "
+             "this interpreter is " + sys.version.split()[0])
+
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ALL = ["task02", "task03", "task04", "task05", "task06"]
 
