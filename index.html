@@ -1928,7 +1928,9 @@
          Session start (PLAN.md, Operations: "no stored order"). The
          order lives only in the Session object and dies with it.
        - Keyboard (PLAN.md, UI): space/enter = flip; 1 = Got it,
-         2 = Missed it, ArrowRight = Got it, ArrowLeft = Missed it.
+         2 = Missed it, ArrowLeft = Got it, ArrowRight = Missed it
+         (Bug 08: the arrows follow the [Got it] [Missed it] button
+         order, left to right).
          Keys act only while the review screen shows an unfinished
          Session, never while a button/input holds focus (native
          activation wins there) and never with a modifier held.
@@ -2242,7 +2244,7 @@
       const shortcuts = document.createElement("p");
       shortcuts.className = "review-shortcuts";
       shortcuts.textContent =
-        "Keys: Space/Enter flip \u00b7 1 Got it \u00b7 2 Missed it \u00b7 \u2190 Missed it \u00b7 \u2192 Got it";
+        "Keys: Space/Enter flip \u00b7 1 Got it \u00b7 2 Missed it \u00b7 \u2190 Got it \u00b7 \u2192 Missed it";
       root.appendChild(shortcuts);
     }
 
@@ -2276,7 +2278,8 @@
       });
 
       // Keyboard shortcuts (PLAN.md, UI): space/enter = flip; 1 /
-      // ArrowRight = Got it; 2 / ArrowLeft = Missed it. They act only
+      // ArrowLeft = Got it; 2 / ArrowRight = Missed it (Bug 08: arrows
+      // follow the button order). They act only
       // while an unfinished Session is on screen; a focused button or
       // input keeps its native activation, and held modifiers leave
       // browser shortcuts alone. Grading keys before the flip do
@@ -2299,8 +2302,8 @@
         let outcome = null;
         if (key === "1") outcome = "got-it";
         else if (key === "2") outcome = "missed-it";
-        else if (key === "ArrowRight") outcome = "got-it";
-        else if (key === "ArrowLeft") outcome = "missed-it";
+        else if (key === "ArrowLeft") outcome = "got-it";
+        else if (key === "ArrowRight") outcome = "missed-it";
         else return;
         if (!reviewSession.flipped) return; // no grading of unflipped Cards
         const result = reviewGrade(outcome);

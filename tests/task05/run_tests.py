@@ -438,20 +438,21 @@ SCENARIOS["t5-keyboard"] = r"""
       document.getElementById("review-card-side").textContent === "Question" &&
       document.getElementById("review-progress").textContent === "Card 2 of 6");
 
-    // Enter flips; ArrowLeft = Missed it.
+    // Enter flips; ArrowLeft = Got it (Bug 08: arrows follow the
+    // [Got it] [Missed it] button order, left to right).
     const evEnter = keydown("Enter");
     check("enter flips the card",
       evEnter.defaultPrevented === true && F.getReviewSession().flipped === true);
     const evLeft = keydown("ArrowLeft");
-    check("ArrowLeft grades Missed it",
-      evLeft.defaultPrevented === true && F.getReviewTally().missed === 1 &&
+    check("ArrowLeft grades Got it",
+      evLeft.defaultPrevented === true && F.getReviewTally().gotIt === 2 &&
       F.getReviewSession().index === 2);
 
-    // ArrowRight = Got it (flip card 3 with space first).
+    // ArrowRight = Missed it (flip card 3 with space first).
     keydown(" ");
     const evRight = keydown("ArrowRight");
-    check("ArrowRight grades Got it",
-      evRight.defaultPrevented === true && F.getReviewTally().gotIt === 2 &&
+    check("ArrowRight grades Missed it",
+      evRight.defaultPrevented === true && F.getReviewTally().missed === 1 &&
       F.getReviewSession().index === 3);
 
     // Modifier keys are left alone (browser shortcuts keep working).
