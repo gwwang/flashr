@@ -287,7 +287,8 @@
       margin-bottom: var(--space-4);
     }
 
-    .add-card-form input[type="text"] {
+    .add-card-form input[type="text"],
+    .add-card-form textarea {
       font: inherit;
       font-size: 14px;
       padding: var(--space-1) var(--space-2);
@@ -299,9 +300,16 @@
       min-width: 0;
     }
 
-    .add-card-form input[type="text"]:focus {
+    .add-card-form input[type="text"]:focus,
+    .add-card-form textarea:focus {
       outline: 2px solid var(--color-accent);
       outline-offset: 1px;
+    }
+
+    /* Task 07: the answer textarea grows downward, never sideways. */
+    .add-card-form textarea {
+      resize: vertical;
+      line-height: 1.4;
     }
 
     .card-table {
@@ -340,6 +348,7 @@
     }
 
     .card-table input[type="text"],
+    .card-table textarea,
     .card-table select {
       font: inherit;
       font-size: 14px;
@@ -350,11 +359,25 @@
       color: var(--color-text);
     }
 
-    .card-table input[type="text"] {
+    .card-table input[type="text"],
+    .card-table textarea {
       width: 100%;
     }
 
+    /* Task 07: the edit-mode answer field is a textarea; grow downward. */
+    .card-table textarea {
+      resize: vertical;
+      line-height: 1.4;
+    }
+
+    /* Task 07: multi-line answers keep their line breaks visible in
+       the card table (and on the review card, see .review-card-text). */
+    .card-table .card-answer {
+      white-space: pre-wrap;
+    }
+
     .card-table input[type="text"]:focus,
+    .card-table textarea:focus,
     .card-table select:focus {
       outline: 2px solid var(--color-accent);
       outline-offset: 1px;
@@ -416,6 +439,8 @@
       line-height: 1.35;
       max-width: 60ch;
       overflow-wrap: anywhere;
+      /* Task 07: multi-line answers keep their line breaks visible. */
+      white-space: pre-wrap;
     }
 
     .review-card-hint {
@@ -547,12 +572,14 @@
       <!-- Task 04: user-visible error banner — rejected card operations
            (same role as #data-error on the deck-list screen). -->
       <p class="data-error" id="deck-page-error" role="alert" hidden></p>
-      <!-- Task 04: add-card form — question and answer are both required. -->
+      <!-- Task 04: add-card form — question and answer are both required.
+           Task 07: the answer is a textarea for multi-line answers;
+           Enter inside it inserts a newline, the Add card button submits. -->
       <form id="add-card-form" class="add-card-form">
         <input type="text" id="add-card-question" placeholder="Question"
                aria-label="Question" autocomplete="off">
-        <input type="text" id="add-card-answer" placeholder="Answer"
-               aria-label="Answer" autocomplete="off">
+        <textarea id="add-card-answer" rows="2" placeholder="Answer"
+                  aria-label="Answer" autocomplete="off"></textarea>
         <button type="submit" class="btn btn-primary" id="add-card-submit">Add card</button>
       </form>
       <p class="empty-state" id="deck-page-empty">Deck is empty — add your first card.</p>
@@ -1363,14 +1390,17 @@
        stored value is the trimmed form the user typed.
 
        Inline-editing rule (v1 decision, keyboard-usable): Edit swaps
-       the row's question/answer cells for two text inputs plus
-       Save/Cancel buttons. NOTHING commits or discards on blur — an
-       accidental focus loss leaves the inputs exactly as typed until
-       an explicit choice (that is the "no data loss on blur" rule).
-       Enter in either input = Save, Escape = Cancel; Save/Cancel are
-       real <button>s (Tab-reachable, Enter/Space activatable). A
-       save rejected by validation keeps the row in edit mode with
-       the user's text intact and explains why in the error banner.
+       the row's question/answer cells for two text fields (question:
+       input; answer: textarea since Task 07) plus Save/Cancel
+       buttons. NOTHING commits or discards on blur — an accidental
+       focus loss leaves the fields exactly as typed until an explicit
+       choice (that is the "no data loss on blur" rule).
+       Question input: Enter = Save, Escape = Cancel. Answer textarea:
+       plain Enter = newline, Ctrl/Cmd+Enter = Save, Escape = Cancel
+       (Task 07). Save/Cancel are real <button>s (Tab-reachable,
+       Enter/Space activatable). A save rejected by validation keeps
+       the row in edit mode with the user's text intact and explains
+       why in the error banner.
 
        Move rule: the per-card move control lists every *other* deck
        (the card's current deck is hidden — moving into it would be
@@ -1615,8 +1645,10 @@
         qCell.appendChild(qInput);
 
         const aCell = document.createElement("td");
-        const aInput = document.createElement("input");
-        aInput.type = "text";
+        // Task 07: textarea (not input) so multi-line answers can be
+        // edited without collapsing; plain Enter = newline inside it.
+        const aInput = document.createElement("textarea");
+        aInput.rows = 2;
         aInput.className = "card-edit-answer";
         aInput.value = card.answer;
         aInput.setAttribute("aria-label", "Answer");
@@ -1823,9 +1855,12 @@
         }
       });
 
-      // Keyboard: Enter = Save, Escape = Cancel while editing (the rule
-      // stated in the section-6 comment). The inputs are not in a form,
-      // so Enter has no default behaviour to conflict with.
+      // Keyboard while editing (the rule stated in the section-6
+      // comment): on the question input, Enter = Save and Escape =
+      // Cancel (not in a form, so Enter has no default behaviour to
+      // conflict with). Task 07: the answer field is a textarea where
+      // plain Enter means "newline", so Save there moves to
+      // Ctrl/Cmd+Enter; Escape = Cancel still applies to both.
       body.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== "Escape") return;
         if (!(event.target instanceof Element)) return;
@@ -1833,7 +1868,11 @@
         if (!row) return;
         const id = row.getAttribute("data-card-id");
         if (editingCardId !== id) return;
-        if (!event.target.matches(".card-edit-question, .card-edit-answer")) return;
+        const isAnswer = event.target.matches(".card-edit-answer");
+        if (!isAnswer && !event.target.matches(".card-edit-question")) return;
+        if (isAnswer && event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+          return; // plain Enter in the textarea: newline, not Save.
+        }
         const action = event.key === "Enter" ? "save-edit" : "cancel-edit";
         const btn = row.querySelector(`button[data-action="${action}"]`);
         if (btn) {

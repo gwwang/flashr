@@ -15,6 +15,9 @@ Acceptance criteria mapped:
   AC5 empty state for an empty deck              -> t5-empty-state
   AC6 navigation: open shows cards, back returns,
       title shows the deck name                  -> t6-navigation
+  Task 07 multi-line answers: textarea input,
+      pre-wrap display, edit keyboard rule,
+      save/load round trip                       -> t8-multiline
   (integration) card ops survive a reload         -> t7a/t7b
 """
 import os, re, shutil, subprocess, sys, tempfile
@@ -111,8 +114,9 @@ PREAMBLE = r"""
     function findRow(cardId) {
       return cardRows().find((r) => r.getAttribute("data-card-id") === cardId) || null;
     }
-    function keydown(el, key) {
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: key, bubbles: true, cancelable: true }));
+    function keydown(el, key, opts) {
+      el.dispatchEvent(new KeyboardEvent("keydown",
+        Object.assign({ key: key, bubbles: true, cancelable: true }, opts || {})));
     }
     const SAMPLE = {
       version: 1,
@@ -588,6 +592,100 @@ SCENARIOS["t6-navigation"] = r"""
     finish();
 """
 
+# --------------------------------------------- Task 07: multi-line answers ----
+SCENARIOS["t8-multiline"] = r"""
+    // Task 07: the answer field is a textarea; multi-line answers must
+    // survive typing, display, edit, save and load with line breaks
+    // intact (schema unchanged: answer stays a plain string).
+    const MULTI = "First line\nSecond line\nThird line";
+
+    const aField = document.getElementById("add-card-answer");
+    check("add-card answer field is a textarea", aField.tagName === "TEXTAREA");
+
+    const loaded = F.loadFromText(JSON.stringify(SAMPLE));
+    check("setup loaded", loaded.ok === true);
+    F.openDeck("d-bio");
+
+    // --- Add via the form: multi-line answer types and saves ---
+    const qIn = document.getElementById("add-card-question");
+    qIn.value = "ML question"; aField.value = MULTI;
+    document.getElementById("add-card-form").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }));
+    const mlCard = F.state.cards[F.state.cards.length - 1];
+    check("form saved the multi-line answer verbatim",
+      !!mlCard && mlCard.answer === MULTI, JSON.stringify(mlCard && mlCard.answer));
+    check("textarea cleared after submit", aField.value === "");
+
+    // --- Card-table display: line breaks visible, pre-wrap ---
+    const aCell = findRow(mlCard.id).querySelector(".card-answer");
+    check("card table shows the answer with line breaks",
+      aCell && aCell.textContent === MULTI);
+    check("answer cell renders pre-wrap",
+      aCell && getComputedStyle(aCell).whiteSpace === "pre-wrap");
+
+    // --- Edit mode: textarea field; plain Enter = newline, Ctrl+Enter saves ---
+    enterEdit(findRow(mlCard.id));
+    const editField = findRow(mlCard.id).querySelector(".card-edit-answer");
+    check("edit-mode answer field is a textarea",
+      !!editField && editField.tagName === "TEXTAREA");
+    check("edit field prefilled with the multi-line answer",
+      editField && editField.value === MULTI);
+    editField.value = MULTI + "\nEdited";
+    keydown(editField, "Enter");
+    check("plain Enter in the textarea does NOT save (stays in edit mode)",
+      !!findRow(mlCard.id).querySelector(".card-edit-answer") &&
+      F.findCard(mlCard.id).answer === MULTI);
+    keydown(editField, "Enter", { ctrlKey: true });
+    check("Ctrl+Enter saves the edit",
+      !findRow(mlCard.id).querySelector(".card-edit-answer") &&
+      F.findCard(mlCard.id).answer === MULTI + "\nEdited");
+    const aCell2 = findRow(mlCard.id).querySelector(".card-answer");
+    check("edited multi-line answer re-rendered with line breaks",
+      aCell2 && aCell2.textContent === MULTI + "\nEdited" &&
+      getComputedStyle(aCell2).whiteSpace === "pre-wrap");
+
+    // --- Review: the answer side shows the line breaks too ---
+    const dl = F.createDeck("Lines");
+    check("setup: second deck created", dl.ok === true);
+    const one = F.createCard(dl.deck.id, "Only card", MULTI);
+    check("setup: single-card deck", one.ok === true);
+    F.startReviewSession(dl.deck.id);
+    F.reviewFlip();
+    const rt = document.getElementById("review-card-text");
+    check("review answer side shows the multi-line text",
+      rt && rt.textContent === MULTI, rt && JSON.stringify(rt.textContent));
+    check("review card text renders pre-wrap",
+      rt && getComputedStyle(rt).whiteSpace === "pre-wrap");
+    F.endReviewSession();
+
+    // --- Round trip: saved JSON keeps the newline; reload keeps it ---
+    const captured = {};
+    const realCreate = URL.createObjectURL.bind(URL);
+    const realAnchorClick = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = function (blob) { captured.blob = blob; return realCreate(blob); };
+    HTMLAnchorElement.prototype.click = function () { captured.clicked = true; captured.download = this.download; };
+    try { F.saveToFile(); } finally {
+      URL.createObjectURL = realCreate;
+      HTMLAnchorElement.prototype.click = realAnchorClick;
+    }
+    captured.blob.text().then((text) => {
+      const parsed = JSON.parse(text);
+      const saved = parsed.cards.find((c) => c.id === mlCard.id);
+      check("saved JSON keeps the multi-line answer (schema still v1 strings)",
+        saved && saved.answer === MULTI + "\nEdited" && parsed.version === 1);
+      check("saved JSON passes validateState", F.validateState(parsed).ok === true);
+      F.loadFromText(text);
+      F.openDeck("d-bio");
+      const back = F.findCard(mlCard.id);
+      check("reloaded card keeps the multi-line answer",
+        back && back.answer === MULTI + "\nEdited");
+      const aCell3 = findRow(mlCard.id).querySelector(".card-answer");
+      check("reloaded row renders the line breaks",
+        aCell3 && aCell3.textContent === MULTI + "\nEdited");
+      finish();
+    });
+"""
+
 # --------------------------------------- integration: reload round trip ----
 SCENARIOS["t7a-mutate"] = r"""
     const a = F.createDeck("Deck A");
@@ -693,7 +791,7 @@ def main():
 
     # Independent scenarios (each gets a fresh profile).
     for name in ["t1-add", "t2-edit", "t3-delete", "t4-move",
-                 "t5-empty-state", "t6-navigation"]:
+                 "t5-empty-state", "t6-navigation", "t8-multiline"]:
         page = build(name)
         stdout, _ = run_chrome(page, os.path.join(WORK, f"profile-{name}"))
         all_ok &= report(name, parse_results(stdout))
