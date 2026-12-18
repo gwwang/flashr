@@ -21,8 +21,9 @@
                DONE — see script section 4 ("Persistence") below.
     - Task 03  deck list behavior: create / rename / delete decks, open a deck.
                DONE — see script section 5 ("Deck list") below.
-    - Task 04  deck page behavior: card table — add / edit / delete / move Cards,
-               start a review Session.
+    - Task 04  deck page behavior: navigation into a Deck, card table —
+               add / edit / delete / move Cards.
+               DONE — see script section 6 ("Deck page") below.
     - Task 05  review behavior: the Session loop — Shuffle at session start,
                question -> flip -> answer, Got it / Missed it, Tally on the
                done screen (in-memory only, never persisted).
@@ -271,6 +272,92 @@
       border-color: var(--color-danger);
       color: var(--color-danger);
     }
+
+    /* ==========================================================
+       Deck page (Task 04) — add-card form, card table, edit /
+       move controls. Reuses .btn / .data-error / .empty-state.
+       ========================================================== */
+
+    .add-card-form {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+      margin-bottom: var(--space-4);
+    }
+
+    .add-card-form input[type="text"] {
+      font: inherit;
+      font-size: 14px;
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text);
+      flex: 1 1 180px;
+      min-width: 0;
+    }
+
+    .add-card-form input[type="text"]:focus {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+
+    .card-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+    }
+
+    .card-table th,
+    .card-table td {
+      text-align: left;
+      padding: var(--space-2) var(--space-3);
+      border-bottom: 1px solid var(--color-border);
+      vertical-align: top;
+      font-size: 14px;
+    }
+
+    .card-table th {
+      color: var(--color-text-muted);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .card-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .card-table .card-actions {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .card-table .card-actions .btn {
+      margin-left: var(--space-1);
+    }
+
+    .card-table input[type="text"],
+    .card-table select {
+      font: inherit;
+      font-size: 14px;
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text);
+    }
+
+    .card-table input[type="text"] {
+      width: 100%;
+    }
+
+    .card-table input[type="text"]:focus,
+    .card-table select:focus {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
   </style>
 </head>
 <body>
@@ -291,7 +378,7 @@
          here (plain anchor download + <input type="file"> — no
          File System Access API, works over file://).
          Task 03: create / rename / delete deck rows render here;
-         "Open" is an honest placeholder until Task 04.
+         Task 04: "Open" navigates to that deck's page.
          ======================================================== -->
     <section id="screen-deck-list" class="screen is-active" aria-label="Deck list">
       <div class="screen-head">
@@ -321,17 +408,37 @@
 
     <!-- ========================================================
          Screen 2 — Deck page
-         Task 04 hooks: deck name + rename, card table
-         (add / edit / delete / move Cards), Start review button,
-         back navigation.
+         Task 04: deck name + back navigation, the add-card form,
+         and the card table (add / edit / delete / move Cards).
+         Task 05: the Start review button hooks in here later.
          ======================================================== -->
     <section id="screen-deck-page" class="screen" aria-label="Deck page">
       <div class="screen-head">
         <h2 id="deck-page-title">Deck</h2>
-        <!-- Task 04: deck name, rename control, and Start review button hook in here. -->
+        <!-- Task 04: back navigation to the deck list. Task 05: the
+             Start review button hooks in next to it. -->
+        <button type="button" id="deck-page-back" class="btn">&larr; Back to decks</button>
       </div>
+      <!-- Task 04: user-visible error banner — rejected card operations
+           (same role as #data-error on the deck-list screen). -->
+      <p class="data-error" id="deck-page-error" role="alert" hidden></p>
+      <!-- Task 04: add-card form — question and answer are both required. -->
+      <form id="add-card-form" class="add-card-form">
+        <input type="text" id="add-card-question" placeholder="Question"
+               aria-label="Question" autocomplete="off">
+        <input type="text" id="add-card-answer" placeholder="Answer"
+               aria-label="Answer" autocomplete="off">
+        <button type="submit" class="btn btn-primary" id="add-card-submit">Add card</button>
+      </form>
       <p class="empty-state" id="deck-page-empty">Deck is empty — add your first card.</p>
-      <!-- Task 04: card table renders here. -->
+      <!-- Task 04: card table renders here — one row per Card
+           (question, answer, Edit / Move / Delete). -->
+      <table class="card-table" id="card-table" hidden>
+        <thead>
+          <tr><th>Question</th><th>Answer</th><th class="card-actions">Actions</th></tr>
+        </thead>
+        <tbody id="card-table-body"></tbody>
+      </table>
     </section>
 
     <!-- ========================================================
@@ -682,6 +789,7 @@
       markSaved(); // an explicit load wins: state now matches the file
       mirrorSave(); // keep the convenience mirror in sync
       renderDeckList(); // Task 03: the deck list reflects what was loaded
+      syncDeckPageAfterStateChange(); // Task 04: the open deck may be gone or changed
       return { ok: true };
     }
 
@@ -758,9 +866,9 @@
 
     /**
      * The minimal programmatic mutation path — every deck operation
-     * (Task 03) goes through here, and so will every card/review
-     * operation (Task 04+), so dirty tracking and the localStorage
-     * mirror keep working:
+     * (Task 03) and every card operation (Task 04) goes through here,
+     * and so will every review operation (Task 05), so dirty tracking
+     * and the localStorage mirror keep working:
      *
      *   Flashr.mutate((s) => { s.decks.push({ id: "<uuid>", name: "..." }); });
      *
@@ -880,7 +988,7 @@
       return `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
     }
 
-    /** How many Cards belong to a deck (0 until Task 04 adds cards). */
+    /** How many Cards belong to a deck (deck-list rows + confirm messages). */
     function countCardsInDeck(deckId) {
       let n = 0;
       for (const card of state.cards) {
@@ -947,6 +1055,7 @@
         if (d) d.name = trimmed;
       });
       renderDeckList();
+      syncDeckPageAfterStateChange(); // Task 04: keep an open deck page's title in sync
       return { ok: true, deck };
     }
 
@@ -974,6 +1083,7 @@
         s.cards = s.cards.filter((c) => c.deckId !== id); // cascade
       });
       renderDeckList();
+      syncDeckPageAfterStateChange(); // Task 04: the open deck may have been deleted
       return { ok: true };
     }
 
@@ -1010,7 +1120,6 @@
         btn.className = ("btn " + extraClass).trim();
         btn.setAttribute("data-action", action);
         btn.textContent = label;
-        if (action === "open") btn.title = "The deck page arrives in Task 04";
         actions.appendChild(btn);
       }
 
@@ -1040,17 +1149,9 @@
       }
     }
 
-    /** Placeholder for Task 04: navigating into a Deck. Honest, not fake. */
-    function openDeck(id) {
-      const deck = state.decks.find((d) => d.id === id);
-      if (!deck) return;
-      console.info(
-        `Flashr: opening deck "${deck.name}" — the deck page arrives in Task 04.`
-      );
-      const row = findDeckRow(id);
-      const hint = row && row.querySelector(".deck-row-hint");
-      if (hint) hint.textContent = "Opening a deck arrives in Task 04.";
-    }
+    /* Navigating into a Deck is Task 04: openDeck() lives in section 6
+       ("Deck page") together with back navigation; the click handler
+       wired up below calls it. */
 
     /** Rename via the native prompt() at the UI edge (null = cancelled). */
     function promptRenameDeck(id) {
@@ -1104,7 +1205,498 @@
     })();
 
     /* ==========================================================
-       6. Init + self-checks
+       6. Deck page + card operations (Task 04)
+       ----------------------------------------------------------
+       Navigation: openDeck() — called from the deck row's "Open"
+       button on the deck-list screen — switches to the deck-page
+       screen and renders that deck's cards; backToDeckList() goes
+       back (section 3's showScreen() is the only switch).
+       `currentDeckId` is transient UI state — which deck the page
+       is showing — never persisted.
+
+       Card operations follow the same pattern as the deck ops in
+       section 5: domain checks first, then mutate() so dirty
+       tracking + the localStorage mirror keep working. A Card
+       carries only { id, deckId, question, answer }, so MoveCard is
+       just a deckId reassignment (PLAN.md, Deck operations).
+
+       Add / edit validation — the schema v1 rule, enforced here so
+       every stored card passes validateState(): question and answer
+       are both required; trim first, then require non-empty. The
+       stored value is the trimmed form the user typed.
+
+       Inline-editing rule (v1 decision, keyboard-usable): Edit swaps
+       the row's question/answer cells for two text inputs plus
+       Save/Cancel buttons. NOTHING commits or discards on blur — an
+       accidental focus loss leaves the inputs exactly as typed until
+       an explicit choice (that is the "no data loss on blur" rule).
+       Enter in either input = Save, Escape = Cancel; Save/Cancel are
+       real <button>s (Tab-reachable, Enter/Space activatable). A
+       save rejected by validation keeps the row in edit mode with
+       the user's text intact and explains why in the error banner.
+
+       Move rule: the per-card move control lists every *other* deck
+       (the card's current deck is hidden — moving into it would be
+       a no-op); moveCard() itself also treats a same-deck move as an
+       honest no-op that does not dirty the state. When only one
+       deck exists there is nowhere to move to, so the Move button is
+       not rendered at all.
+
+       Rendering is a full, idempotent rebuild (like renderDeckList):
+       a re-render recreates every row from state, so typing that has
+       not been Saved is not preserved across unrelated re-renders —
+       the blur rule above is what protects the common accidental
+       case. The review Session (Task 05) is deliberately absent:
+       there is no Start review button yet.
+       ========================================================== */
+
+    /** Transient UI state: which deck the deck page shows (null = none). */
+    let currentDeckId = null;
+    /** Transient UI state: the one card row in edit / move mode, if any. */
+    let editingCardId = null;
+    let movingCardId = null;
+
+    /** The deck currently shown on the deck page, or null. */
+    function getOpenDeck() {
+      if (!currentDeckId) return null;
+      return state.decks.find((d) => d.id === currentDeckId) || null;
+    }
+
+    /* ---- Navigation ---- */
+
+    /**
+     * Open a deck: switch to the deck-page screen and render its cards.
+     * Replaces the Task 03 placeholder — this is real navigation.
+     *
+     * @param {string} id - deck id.
+     * @returns {boolean} true when the deck exists and was opened.
+     */
+    function openDeck(id) {
+      const deck = state.decks.find((d) => d.id === id);
+      if (!deck) return false;
+      currentDeckId = id;
+      editingCardId = null;
+      movingCardId = null;
+      clearDeckPageError();
+      renderDeckPage();
+      showScreen("deck-page");
+      return true;
+    }
+
+    /** Back to the deck list (card counts re-sync on the way out). */
+    function backToDeckList() {
+      currentDeckId = null;
+      editingCardId = null;
+      movingCardId = null;
+      clearDeckPageError();
+      renderDeckList();
+      showScreen("deck-list");
+    }
+
+    /**
+     * Keep navigation honest after deck-level operations that can
+     * change or remove decks wholesale (rename, delete, load): if the
+     * open deck still exists, refresh its page; if it is gone, fall
+     * back to the deck list. No-op when no deck is open.
+     */
+    function syncDeckPageAfterStateChange() {
+      if (currentDeckId === null) return;
+      if (!state.decks.some((d) => d.id === currentDeckId)) {
+        currentDeckId = null;
+        editingCardId = null;
+        movingCardId = null;
+        showScreen("deck-list");
+        return;
+      }
+      renderDeckPage();
+    }
+
+    /* ---- Card operations ---- */
+
+    /** Find a card by id. */
+    function findCard(id) {
+      return state.cards.find((c) => c.id === id) || null;
+    }
+
+    /**
+     * Create a Card in a deck. Both fields are required: trim, then
+     * non-empty — anything else is rejected (the UI surfaces the
+     * message visibly). Stored values are the trimmed forms.
+     *
+     * @param {string} deckId
+     * @param {string} question
+     * @param {string} answer
+     * @returns {{ ok: true, card: object } | { ok: false, error: string }}
+     */
+    function createCard(deckId, question, answer) {
+      const deck = state.decks.find((d) => d.id === deckId);
+      if (!deck) return { ok: false, error: "That deck no longer exists." };
+      if (!isNonEmptyString(question)) {
+        return { ok: false, error: "Question cannot be empty." };
+      }
+      if (!isNonEmptyString(answer)) {
+        return { ok: false, error: "Answer cannot be empty." };
+      }
+      const card = {
+        id: makeId(),
+        deckId: deckId,
+        question: question.trim(),
+        answer: answer.trim(),
+      };
+      mutate((s) => { s.cards.push(card); });
+      renderDeckPage();
+      renderDeckList(); // deck-list card counts stay in sync
+      return { ok: true, card };
+    }
+
+    /**
+     * Edit a card's question and/or answer in place. Pass only the
+     * fields being changed; the merged result must still satisfy the
+     * both-fields-required rule. Changing nothing is a no-op that
+     * does not dirty the state.
+     *
+     * @param {string} id
+     * @param {{ question?: string, answer?: string }} fields
+     * @returns {{ ok: true, card: object, unchanged?: true } | { ok: false, error: string }}
+     */
+    function updateCard(id, fields) {
+      const card = findCard(id);
+      if (!card) return { ok: false, error: "That card no longer exists." };
+      const f = fields || {};
+      const nextQuestion = f.question === undefined ? card.question : f.question;
+      const nextAnswer = f.answer === undefined ? card.answer : f.answer;
+      if (!isNonEmptyString(nextQuestion)) {
+        return { ok: false, error: "Question cannot be empty." };
+      }
+      if (!isNonEmptyString(nextAnswer)) {
+        return { ok: false, error: "Answer cannot be empty." };
+      }
+      const question = nextQuestion.trim();
+      const answer = nextAnswer.trim();
+      if (question === card.question && answer === card.answer) {
+        return { ok: true, card, unchanged: true };
+      }
+      mutate((s) => {
+        const c = s.cards.find((x) => x.id === id);
+        if (c) { c.question = question; c.answer = answer; }
+      });
+      renderDeckPage();
+      return { ok: true, card };
+    }
+
+    /**
+     * Delete one card — confirmation dialog first (same pattern as
+     * deck delete). Declining is a no-op that does not dirty the state.
+     *
+     * @param {string} id
+     * @returns {{ ok: true } | { ok: false, cancelled: true } | { ok: false, error: string }}
+     */
+    function deleteCard(id) {
+      const card = findCard(id);
+      if (!card) return { ok: false, error: "That card no longer exists." };
+      const confirmed = window.confirm(
+        `Delete card "${card.question}"? This cannot be undone.`
+      );
+      if (!confirmed) return { ok: false, cancelled: true };
+      mutate((s) => { s.cards = s.cards.filter((c) => c.id !== id); });
+      if (editingCardId === id) editingCardId = null;
+      if (movingCardId === id) movingCardId = null;
+      renderDeckPage();
+      renderDeckList(); // deck-list card counts stay in sync
+      return { ok: true };
+    }
+
+    /**
+     * Move a card to another deck: reassign its deckId (cards carry no
+     * other state — PLAN.md, MoveCard). Moving a card into the deck it
+     * already belongs to is an honest no-op: ok, but nothing mutates
+     * and the state stays clean.
+     *
+     * @param {string} cardId
+     * @param {string} targetDeckId
+     * @returns {{ ok: true, card: object, noop?: true } | { ok: false, error: string }}
+     */
+    function moveCard(cardId, targetDeckId) {
+      const card = findCard(cardId);
+      if (!card) return { ok: false, error: "That card no longer exists." };
+      const target = state.decks.find((d) => d.id === targetDeckId);
+      if (!target) return { ok: false, error: "That deck no longer exists." };
+      if (target.id === card.deckId) return { ok: true, card, noop: true };
+      mutate((s) => {
+        const c = s.cards.find((x) => x.id === cardId);
+        if (c) c.deckId = target.id;
+      });
+      movingCardId = null;
+      renderDeckPage();
+      renderDeckList(); // both decks' counts update
+      return { ok: true, card };
+    }
+
+    /* ---- Deck-page error banner ---- */
+
+    function showDeckPageError(message) {
+      const el = document.getElementById("deck-page-error");
+      if (el) {
+        el.textContent = message;
+        el.hidden = false;
+      }
+    }
+
+    function clearDeckPageError() {
+      const el = document.getElementById("deck-page-error");
+      if (el) {
+        el.textContent = "";
+        el.hidden = true;
+      }
+    }
+
+    /* ---- Rendering: card rows + table + empty-state toggle ---- */
+
+    /** One action button for the card table's Actions cell. */
+    function buildCardActionButton(action, label, extraClass) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = ("btn " + extraClass).trim();
+      btn.setAttribute("data-action", action);
+      btn.textContent = label;
+      return btn;
+    }
+
+    /** Build one card row: normal, edit-mode, or move-mode. */
+    function buildCardRow(card) {
+      const tr = document.createElement("tr");
+      tr.setAttribute("data-card-id", card.id);
+
+      if (editingCardId === card.id) {
+        // Edit mode: inputs replace the text; Save/Cancel decide.
+        const qCell = document.createElement("td");
+        const qInput = document.createElement("input");
+        qInput.type = "text";
+        qInput.className = "card-edit-question";
+        qInput.value = card.question;
+        qInput.setAttribute("aria-label", "Question");
+        qCell.appendChild(qInput);
+
+        const aCell = document.createElement("td");
+        const aInput = document.createElement("input");
+        aInput.type = "text";
+        aInput.className = "card-edit-answer";
+        aInput.value = card.answer;
+        aInput.setAttribute("aria-label", "Answer");
+        aCell.appendChild(aInput);
+
+        const actions = document.createElement("td");
+        actions.className = "card-actions";
+        actions.append(
+          buildCardActionButton("save-edit", "Save", "btn-primary"),
+          buildCardActionButton("cancel-edit", "Cancel", "")
+        );
+        tr.append(qCell, aCell, actions);
+        return tr;
+      }
+
+      if (movingCardId === card.id) {
+        // Move mode: pick another deck, then confirm or cancel.
+        const qCell = document.createElement("td");
+        qCell.className = "card-question";
+        qCell.textContent = card.question; // textContent — never HTML
+
+        const aCell = document.createElement("td");
+        aCell.className = "card-answer";
+        aCell.textContent = card.answer;
+
+        const actions = document.createElement("td");
+        actions.className = "card-actions";
+
+        const select = document.createElement("select");
+        select.className = "card-move-select";
+        select.setAttribute("aria-label", "Move card to deck");
+        for (const deck of state.decks) {
+          if (deck.id === card.deckId) continue; // the current deck is a no-op
+          const opt = document.createElement("option");
+          opt.value = deck.id;
+          opt.textContent = deck.name;
+          select.appendChild(opt);
+        }
+
+        actions.append(
+          select,
+          buildCardActionButton("move-confirm", "Move", "btn-primary"),
+          buildCardActionButton("move-cancel", "Cancel", "")
+        );
+        tr.append(qCell, aCell, actions);
+        return tr;
+      }
+
+      // Normal mode: question, answer, actions.
+      const qCell = document.createElement("td");
+      qCell.className = "card-question";
+      qCell.textContent = card.question; // textContent — never HTML
+
+      const aCell = document.createElement("td");
+      aCell.className = "card-answer";
+      aCell.textContent = card.answer;
+
+      const actions = document.createElement("td");
+      actions.className = "card-actions";
+      actions.appendChild(buildCardActionButton("edit", "Edit", ""));
+      // Nowhere to move to? Then no Move button — honest, not fake.
+      if (state.decks.some((d) => d.id !== card.deckId)) {
+        actions.appendChild(buildCardActionButton("move", "Move", ""));
+      }
+      actions.appendChild(buildCardActionButton("delete", "Delete", "btn-danger"));
+      tr.append(qCell, aCell, actions);
+      return tr;
+    }
+
+    /** Find a rendered card row by card id (no selector-escaping edge cases). */
+    function findCardRow(id) {
+      const body = document.getElementById("card-table-body");
+      if (!body) return null;
+      for (const row of body.children) {
+        if (row.getAttribute("data-card-id") === id) return row;
+      }
+      return null;
+    }
+
+    /** Rebuild the deck page: title, empty-state toggle, card rows. Idempotent. */
+    function renderDeckPage() {
+      const deck = getOpenDeck();
+      const titleEl = document.getElementById("deck-page-title");
+      const emptyEl = document.getElementById("deck-page-empty");
+      const table = document.getElementById("card-table");
+      const body = document.getElementById("card-table-body");
+      if (!deck || !titleEl || !body) return;
+
+      titleEl.textContent = deck.name; // textContent — names are never HTML
+
+      const cards = state.cards.filter((c) => c.deckId === deck.id);
+      if (emptyEl) emptyEl.hidden = cards.length > 0;
+      if (table) table.hidden = cards.length === 0;
+
+      while (body.firstChild) body.removeChild(body.firstChild);
+      for (const card of cards) {
+        body.appendChild(buildCardRow(card));
+      }
+    }
+
+    /* ---- Wire up the deck-page controls (Task 04) ---- */
+
+    (function wireDeckPageControls() {
+      const backBtn = document.getElementById("deck-page-back");
+      if (backBtn) backBtn.addEventListener("click", backToDeckList);
+
+      const form = document.getElementById("add-card-form");
+      const qInput = document.getElementById("add-card-question");
+      const aInput = document.getElementById("add-card-answer");
+      if (form && qInput && aInput) {
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          clearDeckPageError();
+          const result = createCard(currentDeckId, qInput.value, aInput.value);
+          if (result.ok) {
+            qInput.value = "";
+            aInput.value = "";
+            qInput.focus();
+          } else {
+            showDeckPageError(result.error); // visible, same pattern as deck ops
+          }
+        });
+      }
+
+      const body = document.getElementById("card-table-body");
+      if (!body) return;
+
+      // One delegated click listener survives row rebuilds.
+      body.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (!button || !body.contains(button)) return;
+        const row = button.closest("tr[data-card-id]");
+        if (!row) return;
+        const id = row.getAttribute("data-card-id");
+        const action = button.getAttribute("data-action");
+
+        if (action === "edit") {
+          clearDeckPageError();
+          editingCardId = id;
+          movingCardId = null;
+          renderDeckPage();
+          const rowEl = findCardRow(id);
+          const input = rowEl && rowEl.querySelector(".card-edit-question");
+          if (input) input.focus();
+        } else if (action === "cancel-edit") {
+          editingCardId = null;
+          renderDeckPage();
+          const rowEl = findCardRow(id);
+          const btn = rowEl && rowEl.querySelector('button[data-action="edit"]');
+          if (btn) btn.focus();
+        } else if (action === "save-edit") {
+          const rowEl = findCardRow(id);
+          const q = rowEl && rowEl.querySelector(".card-edit-question");
+          const a = rowEl && rowEl.querySelector(".card-edit-answer");
+          if (!q || !a) return;
+          const result = updateCard(id, { question: q.value, answer: a.value });
+          if (result.ok) {
+            editingCardId = null;
+            renderDeckPage(); // leave edit mode; the row shows the new values
+            const rowEl = findCardRow(id);
+            const btn = rowEl && rowEl.querySelector('button[data-action="edit"]');
+            if (btn) btn.focus();
+          } else {
+            // No re-render: the row stays in edit mode with the user's
+            // text intact; the banner explains the rejection.
+            showDeckPageError(result.error);
+          }
+        } else if (action === "move") {
+          clearDeckPageError();
+          movingCardId = id;
+          editingCardId = null;
+          renderDeckPage();
+          const rowEl = findCardRow(id);
+          const select = rowEl && rowEl.querySelector(".card-move-select");
+          if (select) select.focus();
+        } else if (action === "move-cancel") {
+          movingCardId = null;
+          renderDeckPage();
+          const rowEl = findCardRow(id);
+          const btn = rowEl && rowEl.querySelector('button[data-action="move"]');
+          if (btn) btn.focus();
+        } else if (action === "move-confirm") {
+          const rowEl = findCardRow(id);
+          const select = rowEl && rowEl.querySelector(".card-move-select");
+          if (!select) return;
+          const result = moveCard(id, select.value);
+          if (!result.ok) showDeckPageError(result.error);
+          // Success: moveCard() already cleared move mode + re-rendered.
+        } else if (action === "delete") {
+          clearDeckPageError();
+          const result = deleteCard(id); // confirms internally
+          if (!result.ok && !result.cancelled) showDeckPageError(result.error);
+        }
+      });
+
+      // Keyboard: Enter = Save, Escape = Cancel while editing (the rule
+      // stated in the section-6 comment). The inputs are not in a form,
+      // so Enter has no default behaviour to conflict with.
+      body.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        if (!(event.target instanceof Element)) return;
+        const row = event.target.closest("tr[data-card-id]");
+        if (!row) return;
+        const id = row.getAttribute("data-card-id");
+        if (editingCardId !== id) return;
+        if (!event.target.matches(".card-edit-question, .card-edit-answer")) return;
+        const action = event.key === "Enter" ? "save-edit" : "cancel-edit";
+        const btn = row.querySelector(`button[data-action="${action}"]`);
+        if (btn) {
+          event.preventDefault();
+          btn.click();
+        }
+      });
+    })();
+
+    /* ==========================================================
+       7. Init + self-checks
        ----------------------------------------------------------
        The initial empty state must always validate and survive a
        JSON round trip; if either fails, something in this file is
@@ -1121,6 +1713,10 @@
        Task 03: renderDeckList() at the end syncs the deck rows and
        the empty state with whatever state was restored (or the
        empty start state).
+
+       Task 04: the app always opens on the deck list (currentDeckId
+       starts null), so there is nothing to render on the deck page
+       at init; openDeck() does that when the user navigates in.
        ========================================================== */
 
     (function init() {
@@ -1152,6 +1748,11 @@
     //   Flashr.createDeck("Biology 101")
     //   Flashr.renameDeck("<deck id>", "Anatomy")
     //   Flashr.deleteDeck("<deck id>")   // asks confirm() first
+    //   Flashr.openDeck("<deck id>")     // navigates to the deck page
+    //   Flashr.createCard("<deck id>", "Q?", "A.")
+    //   Flashr.updateCard("<card id>", { question: "Q?" })
+    //   Flashr.moveCard("<card id>", "<other deck id>")
+    //   Flashr.deleteCard("<card id>")   // asks confirm() first
     //   Flashr.isDirty()
     window.Flashr = {
       SCHEMA_VERSION,
@@ -1174,8 +1775,18 @@
       renameDeck,
       deleteDeck,
       countCardsInDeck,
-      openDeck,
       renderDeckList,
+      // Deck-page navigation (Task 04):
+      openDeck,
+      backToDeckList,
+      renderDeckPage,
+      getCurrentDeckId: () => currentDeckId,
+      // Card operations (Task 04):
+      findCard,
+      createCard,
+      updateCard,
+      deleteCard,
+      moveCard,
     };
   </script>
 </body>
