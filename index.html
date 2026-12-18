@@ -27,6 +27,7 @@
     - Task 05  review behavior: the Session loop — Shuffle at session start,
                question -> flip -> answer, Got it / Missed it, Tally on the
                done screen (in-memory only, never persisted).
+               DONE — see script section 7 ("Review Session") below.
 -->
 <html lang="en">
 <head>
@@ -358,6 +359,123 @@
       outline: 2px solid var(--color-accent);
       outline-offset: 1px;
     }
+
+    /* ==========================================================
+       Review Session (Task 05) — the Session loop: progress
+       header, the flip card, the Got it / Missed it actions, the
+       Shuffle / End-session controls, and the done screen with
+       the Tally. Reuses .btn / .empty-state / tokens.
+       ========================================================== */
+
+    .review-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-4);
+      margin-bottom: var(--space-4);
+      color: var(--color-text-muted);
+      font-size: 14px;
+    }
+
+    .review-meta .review-deck {
+      font-weight: 600;
+      color: var(--color-text);
+    }
+
+    .review-progress {
+      white-space: nowrap;
+    }
+
+    /* The card itself — a big, tappable surface. The question and
+       answer share one slot; flip() swaps which side is shown. */
+    .review-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-8) var(--space-6);
+      min-height: 180px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: var(--space-3);
+      margin-bottom: var(--space-4);
+    }
+
+    .review-card-side {
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--color-text-muted);
+    }
+
+    .review-card-text {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.35;
+      max-width: 60ch;
+      overflow-wrap: anywhere;
+    }
+
+    .review-card-hint {
+      font-size: 13px;
+      color: var(--color-text-muted);
+    }
+
+    .review-actions {
+      display: flex;
+      justify-content: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-4);
+    }
+
+    .review-actions .btn {
+      font-size: 15px;
+      padding: var(--space-2) var(--space-4);
+    }
+
+    .review-toolbar {
+      display: flex;
+      justify-content: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-4);
+    }
+
+    .review-shortcuts {
+      text-align: center;
+      color: var(--color-text-muted);
+      font-size: 13px;
+      margin: 0;
+    }
+
+    /* Done screen: the Tally, shown once, then forgotten. */
+    .review-done {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-8) var(--space-6);
+      text-align: center;
+    }
+
+    .review-done h3 {
+      margin: 0 0 var(--space-3);
+      font-size: 20px;
+    }
+
+    .review-tally {
+      font-size: 18px;
+      margin: 0 0 var(--space-4);
+    }
+
+    .review-tally .got { color: var(--color-accent); font-weight: 600; }
+    .review-tally .missed { color: var(--color-danger); font-weight: 600; }
+
+    .deck-page-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
   </style>
 </head>
 <body>
@@ -410,14 +528,21 @@
          Screen 2 — Deck page
          Task 04: deck name + back navigation, the add-card form,
          and the card table (add / edit / delete / move Cards).
-         Task 05: the Start review button hooks in here later.
+         Task 05 (DONE): the Start review button sits beside the
+         back button; it starts a Session on this deck (section 7).
          ======================================================== -->
     <section id="screen-deck-page" class="screen" aria-label="Deck page">
       <div class="screen-head">
         <h2 id="deck-page-title">Deck</h2>
-        <!-- Task 04: back navigation to the deck list. Task 05: the
-             Start review button hooks in next to it. -->
-        <button type="button" id="deck-page-back" class="btn">&larr; Back to decks</button>
+        <div class="deck-page-controls">
+          <!-- Task 05: Start review — disabled while the deck has no
+               Cards (a Session of zero Cards is meaningless; the empty
+               state below already says what to do). renderDeckPage()
+               keeps the disabled state in sync. -->
+          <button type="button" id="start-review" class="btn btn-primary">Start review</button>
+          <!-- Task 04: back navigation to the deck list. -->
+          <button type="button" id="deck-page-back" class="btn">&larr; Back to decks</button>
+        </div>
       </div>
       <!-- Task 04: user-visible error banner — rejected card operations
            (same role as #data-error on the deck-list screen). -->
@@ -443,17 +568,19 @@
 
     <!-- ========================================================
          Screen 3 — Review view
-         Task 05 hooks: the Session loop. A Deck's Cards are
+         Task 05 (DONE): the Session loop. A Deck's Cards are
          shuffled at the start of every Session (order is never
          stored); the question side flips to the answer side; the
          reviewer marks Got it / Missed it; the done screen shows
          the Tally — held in memory only, never persisted.
+         The Session UI renders into #review-root (script
+         section 7, renderReview()).
          ======================================================== -->
     <section id="screen-review" class="screen" aria-label="Review view">
       <div class="screen-head">
         <h2>Review</h2>
       </div>
-      <!-- Task 05: Session UI renders here. -->
+      <div id="review-root"><!-- Task 05: Session UI renders here. --></div>
     </section>
 
   </main>
@@ -786,6 +913,12 @@
         );
       }
       applyLoadedState(parsed);
+      // Task 05: a load replaces the data any running Session was built
+      // on — its Card ids and even its deck may no longer exist. End the
+      // Session here (before the renders below), without a Tally: an
+      // unfinished world has nothing honest to report. No-op when no
+      // Session is running.
+      if (reviewSession) endReviewSession();
       markSaved(); // an explicit load wins: state now matches the file
       mirrorSave(); // keep the convenience mirror in sync
       renderDeckList(); // Task 03: the deck list reflects what was loaded
@@ -867,10 +1000,14 @@
     /**
      * The minimal programmatic mutation path — every deck operation
      * (Task 03) and every card operation (Task 04) goes through here,
-     * and so will every review operation (Task 05), so dirty tracking
-     * and the localStorage mirror keep working:
+     * so dirty tracking and the localStorage mirror keep working:
      *
      *   Flashr.mutate((s) => { s.decks.push({ id: "<uuid>", name: "..." }); });
+     *
+     * Review Sessions (Task 05, section 7) deliberately NEVER call
+     * this: a Session only reads Cards and keeps its order + Tally
+     * in memory, so reviewing never dirties the data and never
+     * writes the mirror.
      *
      * `fn` must mutate `state` in place (mutating `s` is fine; do not
      * rebind the outer `state` variable) and must leave it valid —
@@ -1246,8 +1383,8 @@
        a re-render recreates every row from state, so typing that has
        not been Saved is not preserved across unrelated re-renders —
        the blur rule above is what protects the common accidental
-       case. The review Session (Task 05) is deliberately absent:
-       there is no Start review button yet.
+       case. The review Session itself lives in section 7 (Task 05);
+       this section only renders the deck page a Session is launched from.
        ========================================================== */
 
     /** Transient UI state: which deck the deck page shows (null = none). */
@@ -1574,6 +1711,17 @@
       if (emptyEl) emptyEl.hidden = cards.length > 0;
       if (table) table.hidden = cards.length === 0;
 
+      // Task 05: keep the Start review button honest — an empty deck has
+      // nothing to review, so the button is disabled (the empty-state
+      // message above already tells the user what to do instead).
+      const startBtn = document.getElementById("start-review");
+      if (startBtn) {
+        startBtn.disabled = cards.length === 0;
+        startBtn.title = cards.length === 0
+          ? "Add a card to start a review Session"
+          : `Review this deck's ${cards.length} card${cards.length === 1 ? "" : "s"}`;
+      }
+
       while (body.firstChild) body.removeChild(body.firstChild);
       for (const card of cards) {
         body.appendChild(buildCardRow(card));
@@ -1696,7 +1844,433 @@
     })();
 
     /* ==========================================================
-       7. Init + self-checks
+       7. Review Session (Task 05) — the Session loop
+       ----------------------------------------------------------
+       A Session is one run of reviewing a single Deck (GLOSSARY):
+       its Cards Shuffle at the start, each Card flips question ->
+       answer, the reviewer self-grades Got it / Missed it, and the
+       done screen shows the Tally once the last Card is graded.
+       The Tally is then gone.
+
+       Hard rule — a Session NEVER touches persistent data. It lives
+       in `reviewSession`, a plain in-memory object kept separate
+       from `state`; nothing in this section calls mutate(), so
+       reviewing never dirties the data, never writes the localStorage
+       mirror, and the Tally is never persisted (PLAN.md, Review
+       loop: "in-memory only — shown once, then forgotten"). Ending a
+       Session — done screen or early end — discards the object.
+
+       Design decisions (v1):
+
+       - Empty deck: a Session of zero Cards is not possible. The
+         deck page's Start review button is disabled for an empty
+         deck (renderDeckPage keeps it in sync), and
+         startReviewSession() refuses with an honest error — never a
+         silent no-op.
+       - Early session end: "End session" ends the Session at once
+         and returns to the deck page WITHOUT a Tally — an unfinished
+         Session has nothing honest to report, and the Tally is shown
+         once, on the done screen only. No confirm() dialog: ending a
+         review destroys no data, so a destructive-action prompt
+         would be noise.
+       - Grading before the flip is NOT allowed: the Got it / Missed
+         it buttons only exist after the Card has flipped, and the
+         1/2/arrow keys do nothing until then. A Session is a memory
+         test — grading an unflipped card would let the Tally be
+         filled without reviewing. The verdict is still the
+         reviewer's own (GLOSSARY): there is no correctness checking
+         anywhere in a Session.
+       - The "Shuffle" button, per PLAN.md ("just reshuffles the
+         current session"), reshuffles the CURRENT Session: the
+         remaining unreviewed Cards are Fisher-Yates-shuffled again;
+         already-graded Cards stay done with their verdicts. The
+         order is still never stored anywhere.
+       - The Shuffle itself: Fisher-Yates over the deck's Card ids at
+         Session start (PLAN.md, Operations: "no stored order"). The
+         order lives only in the Session object and dies with it.
+       - Keyboard (PLAN.md, UI): space/enter = flip; 1 = Got it,
+         2 = Missed it, ArrowRight = Got it, ArrowLeft = Missed it.
+         Keys act only while the review screen shows an unfinished
+         Session, never while a button/input holds focus (native
+         activation wins there) and never with a modifier held.
+
+       Rendering follows the app's pattern (renderDeckList /
+       renderDeckPage): a full, idempotent rebuild of #review-root
+       from the Session object — renderReview().
+       ========================================================== */
+
+    /**
+     * The live Session, or null when no Session is running.
+     * Transient in-memory state — never in `state`, never persisted.
+     * Shape:
+     *   { deckId, deckName, order: [cardId], index, flipped,
+     *     done, gotIt, missed }
+     * `index` points at the Card up next in `order`; Card ids that no
+     * longer exist (possible only via a programmatic mutation or load
+     * mid-Session) are skipped as it advances.
+     */
+    let reviewSession = null;
+
+    /** Fisher-Yates shuffle — shuffles `arr` in place, returns it. */
+    function shuffleArray(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    /**
+     * Start a review Session on a deck: collect its Card ids, Shuffle
+     * them (Fisher-Yates), reset the loop, and switch to the review
+     * screen. Starting a Session while one is running replaces it —
+     * Start review always begins a fresh Session.
+     *
+     * Never calls mutate(): a Session only reads Cards.
+     *
+     * @param {string} deckId
+     * @returns {{ ok: true } | { ok: false, error: string }}
+     */
+    function startReviewSession(deckId) {
+      const deck = state.decks.find((d) => d.id === deckId);
+      if (!deck) return { ok: false, error: "That deck no longer exists." };
+      const order = state.cards.filter((c) => c.deckId === deck.id).map((c) => c.id);
+      if (order.length === 0) {
+        // Design decision (section comment): a Session of zero Cards
+        // is meaningless — refuse honestly.
+        return { ok: false, error: "This deck has no Cards — add one first." };
+      }
+      reviewSession = {
+        deckId: deck.id,
+        deckName: deck.name,
+        order: shuffleArray(order),
+        index: 0,
+        flipped: false,
+        done: false,
+        gotIt: 0,
+        missed: 0,
+      };
+      renderReview();
+      showScreen("review");
+      return { ok: true };
+    }
+
+    /**
+     * The Card up next in the Session, or null when the Session is
+     * done. Advances `index` past Card ids that no longer exist.
+     */
+    function sessionCurrentCard() {
+      if (!reviewSession || reviewSession.done) return null;
+      const s = reviewSession;
+      while (s.index < s.order.length && !findCard(s.order[s.index])) s.index++;
+      if (s.index >= s.order.length) return null;
+      return findCard(s.order[s.index]);
+    }
+
+    /**
+     * Flip the current Card: question side -> answer side.
+     * @returns {boolean} true when the flip happened.
+     */
+    function reviewFlip() {
+      if (!reviewSession || reviewSession.done || reviewSession.flipped) return false;
+      reviewSession.flipped = true;
+      renderReview();
+      return true;
+    }
+
+    /**
+     * Grade the current Card with the reviewer's verdict — "got-it" or
+     * "missed-it" — and advance. Grading before the flip is refused
+     * (design decision: no grading of unflipped Cards). When the last
+     * Card is graded the Session is done and the next render shows the
+     * done screen with the Tally.
+     *
+     * @param {string} outcome - "got-it" or "missed-it".
+     * @returns {{ ok: true } | { ok: false, error: string }}
+     */
+    function reviewGrade(outcome) {
+      if (!reviewSession || reviewSession.done) {
+        return { ok: false, error: "No active review Session." };
+      }
+      if (outcome !== "got-it" && outcome !== "missed-it") {
+        return { ok: false, error: "A verdict is either 'got-it' or 'missed-it'." };
+      }
+      if (!reviewSession.flipped) {
+        return { ok: false, error: "Flip the card before grading it." };
+      }
+      const s = reviewSession;
+      if (outcome === "got-it") s.gotIt++;
+      else s.missed++;
+      s.index++;
+      s.flipped = false;
+      if (!sessionCurrentCard()) s.done = true;
+      renderReview();
+      return { ok: true };
+    }
+
+    /**
+     * The "Shuffle" button (PLAN.md: it "just reshuffles the current
+     * session"): the remaining unreviewed Cards are Fisher-Yates-
+     * shuffled again; graded Cards keep their place and verdicts.
+     * @returns {boolean} true when a Session was reshuffled.
+     */
+    function reviewShuffle() {
+      if (!reviewSession || reviewSession.done) return false;
+      const s = reviewSession;
+      sessionCurrentCard(); // settle any skips before slicing
+      const graded = s.order.slice(0, s.index);
+      const remaining = s.order.slice(s.index);
+      s.order = graded.concat(shuffleArray(remaining));
+      s.flipped = false;
+      renderReview();
+      return true;
+    }
+
+    /**
+     * End the Session now and return to the deck page. Called from
+     * "End session" (mid-Session — no Tally, by design) and from
+     * "Back to deck" (done screen). The Session object — Tally
+     * included — is discarded: shown once, then forgotten, never
+     * persisted anywhere.
+     *
+     * @returns {boolean} true when a Session was ended.
+     */
+    function endReviewSession() {
+      if (!reviewSession) return false;
+      const deckId = reviewSession.deckId;
+      reviewSession = null; // the Tally dies with the object
+      renderReview(); // reset the review screen to its placeholder — the
+                      // done screen (and its Tally) must not linger in
+                      // the DOM of the hidden screen
+      // The deck may be gone (a programmatic load replaced state):
+      // fall back to the deck list rather than show a dead page.
+      if (!openDeck(deckId)) backToDeckList();
+      return true;
+    }
+
+    /**
+     * Snapshot of the live Session (a copy — internals stay private),
+     * or null when no Session is running. For tests and the console.
+     */
+    function getReviewSession() {
+      if (!reviewSession) return null;
+      const s = reviewSession;
+      return {
+        deckId: s.deckId,
+        deckName: s.deckName,
+        order: s.order.slice(),
+        index: s.index,
+        flipped: s.flipped,
+        done: s.done,
+        gotIt: s.gotIt,
+        missed: s.missed,
+      };
+    }
+
+    /** The live Tally — { gotIt, missed } — or null when no Session. */
+    function getReviewTally() {
+      return reviewSession
+        ? { gotIt: reviewSession.gotIt, missed: reviewSession.missed }
+        : null;
+    }
+
+    /* ---- Rendering the review screen ---- */
+
+    /** One review button; `action` is what the delegated click listens for. */
+    function reviewButton(action, label, extraClass) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = ("btn " + extraClass).trim();
+      btn.id = "review-btn-" + action;
+      btn.setAttribute("data-review-action", action);
+      btn.textContent = label;
+      return btn;
+    }
+
+    /** The done screen: "Session done" + the Tally + the way back. */
+    function renderReviewDone(root) {
+      const s = reviewSession;
+      const done = document.createElement("div");
+      done.className = "review-done";
+      done.id = "review-done";
+
+      const title = document.createElement("h3");
+      title.textContent = "Session done";
+      done.appendChild(title);
+
+      // The Tally, in the PLAN.md format: "14 got it · 6 missed".
+      // Shown exactly once — leaving this screen discards the Session.
+      const tally = document.createElement("p");
+      tally.className = "review-tally";
+      tally.id = "review-tally";
+      const got = document.createElement("span");
+      got.className = "got";
+      got.textContent = `${s.gotIt} got it`;
+      const missed = document.createElement("span");
+      missed.className = "missed";
+      missed.textContent = `${s.missed} missed`;
+      tally.append(got, document.createTextNode(" \u00b7 "), missed);
+      done.appendChild(tally);
+
+      done.appendChild(reviewButton("back", "Back to deck", "btn-primary"));
+      root.appendChild(done);
+    }
+
+    /** Rebuild the review screen from the Session. Idempotent; honest
+     *  placeholder when no Session is running. */
+    function renderReview() {
+      const root = document.getElementById("review-root");
+      if (!root) return;
+      while (root.firstChild) root.removeChild(root.firstChild);
+
+      if (!reviewSession) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "No Session running — start one from a deck page.";
+        root.appendChild(empty);
+        return;
+      }
+
+      const s = reviewSession;
+
+      if (s.done) {
+        renderReviewDone(root);
+        return;
+      }
+
+      const card = sessionCurrentCard();
+      if (!card) {
+        // Every remaining Card vanished mid-Session (possible only via
+        // a programmatic mutation or load): the Session is over.
+        s.done = true;
+        renderReviewDone(root);
+        return;
+      }
+
+      // Meta row: which deck, and how far through the Session we are.
+      const meta = document.createElement("div");
+      meta.className = "review-meta";
+      const deckEl = document.createElement("span");
+      deckEl.className = "review-deck";
+      deckEl.textContent = s.deckName; // textContent — names are never HTML
+      const progress = document.createElement("span");
+      progress.className = "review-progress";
+      progress.id = "review-progress";
+      progress.textContent = `Card ${s.index + 1} of ${s.order.length}`;
+      meta.append(deckEl, progress);
+      root.appendChild(meta);
+
+      // The card: one slot; the flip swaps question -> answer.
+      const cardEl = document.createElement("div");
+      cardEl.className = "review-card";
+      cardEl.id = "review-card";
+      const side = document.createElement("p");
+      side.className = "review-card-side";
+      side.id = "review-card-side";
+      side.textContent = s.flipped ? "Answer" : "Question";
+      const text = document.createElement("p");
+      text.className = "review-card-text";
+      text.id = "review-card-text";
+      text.textContent = s.flipped ? card.answer : card.question;
+      const hint = document.createElement("p");
+      hint.className = "review-card-hint";
+      hint.textContent = s.flipped
+        ? "1 Got it \u00b7 2 Missed it  (or \u2190 / \u2192)"
+        : "Space or Enter to flip";
+      cardEl.append(side, text, hint);
+      root.appendChild(cardEl);
+
+      // Actions: Flip before the flip; the verdicts after it. Grading
+      // an unflipped card is not offered at all (design decision).
+      const actions = document.createElement("div");
+      actions.className = "review-actions";
+      actions.id = "review-actions";
+      if (!s.flipped) {
+        actions.appendChild(reviewButton("flip", "Flip", "btn-primary"));
+      } else {
+        actions.appendChild(reviewButton("got-it", "Got it", "btn-primary"));
+        actions.appendChild(reviewButton("missed-it", "Missed it", "btn-danger"));
+      }
+      root.appendChild(actions);
+
+      // Toolbar: Shuffle (reshuffles this Session) + End session.
+      const toolbar = document.createElement("div");
+      toolbar.className = "review-toolbar";
+      toolbar.appendChild(reviewButton("shuffle", "Shuffle", ""));
+      toolbar.appendChild(reviewButton("end", "End session", ""));
+      root.appendChild(toolbar);
+
+      const shortcuts = document.createElement("p");
+      shortcuts.className = "review-shortcuts";
+      shortcuts.textContent =
+        "Keys: Space/Enter flip \u00b7 1 Got it \u00b7 2 Missed it \u00b7 \u2190 Missed it \u00b7 \u2192 Got it";
+      root.appendChild(shortcuts);
+    }
+
+    /* ---- Wire up the review controls (Task 05) ---- */
+
+    (function wireReviewControls() {
+      // Start review lives on the deck page (section 6's screen), but
+      // the behaviour is review's: start a Session on the open deck.
+      const startBtn = document.getElementById("start-review");
+      if (startBtn) {
+        startBtn.addEventListener("click", () => {
+          // currentDeckId is what the deck page shows. renderDeckPage()
+          // disables this button for an empty deck, so the refusal path
+          // is only reachable programmatically.
+          startReviewSession(currentDeckId);
+        });
+      }
+
+      const root = document.getElementById("review-root");
+      if (!root) return;
+
+      // One delegated click listener survives the full rebuilds.
+      root.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-review-action]");
+        if (!button || !root.contains(button)) return;
+        const action = button.getAttribute("data-review-action");
+        if (action === "flip") reviewFlip();
+        else if (action === "got-it" || action === "missed-it") reviewGrade(action);
+        else if (action === "shuffle") reviewShuffle();
+        else if (action === "end" || action === "back") endReviewSession();
+      });
+
+      // Keyboard shortcuts (PLAN.md, UI): space/enter = flip; 1 /
+      // ArrowRight = Got it; 2 / ArrowLeft = Missed it. They act only
+      // while an unfinished Session is on screen; a focused button or
+      // input keeps its native activation, and held modifiers leave
+      // browser shortcuts alone. Grading keys before the flip do
+      // nothing — the design decision in the section comment.
+      document.addEventListener("keydown", (event) => {
+        if (!reviewSession || reviewSession.done) return;
+        const screen = document.getElementById("screen-review");
+        if (!screen || !screen.classList.contains("is-active")) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const target = event.target;
+        if (target instanceof Element &&
+            target.closest("button, input, select, textarea, a[href], [contenteditable]")) {
+          return; // native activation wins wherever a control has focus
+        }
+        const key = event.key;
+        if (key === " " || key === "Enter") {
+          if (reviewFlip()) event.preventDefault();
+          return;
+        }
+        let outcome = null;
+        if (key === "1") outcome = "got-it";
+        else if (key === "2") outcome = "missed-it";
+        else if (key === "ArrowRight") outcome = "got-it";
+        else if (key === "ArrowLeft") outcome = "missed-it";
+        else return;
+        if (!reviewSession.flipped) return; // no grading of unflipped Cards
+        const result = reviewGrade(outcome);
+        if (result.ok) event.preventDefault();
+      });
+    })();
+
+    /* ==========================================================
+       8. Init + self-checks
        ----------------------------------------------------------
        The initial empty state must always validate and survive a
        JSON round trip; if either fails, something in this file is
@@ -1717,6 +2291,11 @@
        Task 04: the app always opens on the deck list (currentDeckId
        starts null), so there is nothing to render on the deck page
        at init; openDeck() does that when the user navigates in.
+
+       Task 05: reviewSession starts null, so the review screen
+       renders its honest "no Session" placeholder until a deck's
+       Start review button begins one. A Session is never restored —
+       it is in-memory only by design.
        ========================================================== */
 
     (function init() {
@@ -1740,6 +2319,7 @@
       }
       updateUnsavedIndicator(); // safety: the indicator starts hidden
       renderDeckList(); // Task 03: sync deck rows + empty state with state
+      renderReview(); // Task 05: honest placeholder until a Session starts
     })();
 
     // Debug/test handle for the console. Try, for example:
@@ -1753,6 +2333,12 @@
     //   Flashr.updateCard("<card id>", { question: "Q?" })
     //   Flashr.moveCard("<card id>", "<other deck id>")
     //   Flashr.deleteCard("<card id>")   // asks confirm() first
+    //   Flashr.startReviewSession("<deck id>")   // begins a Session
+    //   Flashr.reviewFlip()                        // question -> answer
+    //   Flashr.reviewGrade("got-it")               // or "missed-it"
+    //   Flashr.reviewShuffle()                     // reshuffle this Session
+    //   Flashr.endReviewSession()                  // discard, no Tally
+    //   Flashr.getReviewSession() / Flashr.getReviewTally()
     //   Flashr.isDirty()
     window.Flashr = {
       SCHEMA_VERSION,
@@ -1787,6 +2373,15 @@
       updateCard,
       deleteCard,
       moveCard,
+      // Review Session (Task 05) — in-memory only, never persisted:
+      startReviewSession,
+      reviewFlip,
+      reviewGrade,
+      reviewShuffle,
+      endReviewSession,
+      getReviewSession,
+      getReviewTally,
+      shuffleArray,
     };
   </script>
 </body>
