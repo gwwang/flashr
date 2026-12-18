@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<!--
+  Flashr — a single-file, offline flashcard app.
+
+  One self-contained file: inline CSS + JS, zero external dependencies,
+  no build step. Works over file:// (plain <script>, no modules, no
+  fetch/XHR anywhere).
+
+  Data model — schema v1, the shape of `state` below and of
+  flashr-data.json (the source of truth; localStorage is only a
+  convenience mirror):
+
+    {
+      "version": 1,
+      "decks": [{ "id": "<uuid>", "name": "Biology 101" }],
+      "cards": [{ "id": "<uuid>", "deckId": "<deck id>", "question": "...", "answer": "..." }]
+    }
+
+  Task hooks — later tasks slot into the marked sections below:
+    - Task 02  persistence: Save/Load flashr-data.json + localStorage mirror.
+    - Task 03  deck list behavior: create / rename / delete decks, open a deck.
+    - Task 04  deck page behavior: card table — add / edit / delete / move Cards,
+               start a review Session.
+    - Task 05  review behavior: the Session loop — Shuffle at session start,
+               question -> flip -> answer, Got it / Missed it, Tally on the
+               done screen (in-memory only, never persisted).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flashr</title>
+  <style>
+    /* ==========================================================
+       Design tokens
+       ========================================================== */
+    :root {
+      /* color */
+      --color-bg: #f4f5f7;
+      --color-surface: #ffffff;
+      --color-text: #20242c;
+      --color-text-muted: #667085;
+      --color-border: #d8dce3;
+      --color-accent: #2f6fed;
+      --color-accent-text: #ffffff;
+      --color-danger: #b3261e;
+
+      /* spacing */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+      --space-8: 32px;
+
+      /* radius */
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+    }
+
+    /* ==========================================================
+       Base
+       ========================================================== */
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; padding: 0; }
+
+    body {
+      /* system fonts only — no external font deps, works offline */
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--color-bg);
+      color: var(--color-text);
+      line-height: 1.5;
+    }
+
+    .app-header {
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border);
+      padding: var(--space-4) var(--space-6);
+    }
+
+    .app-header h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0.2px;
+    }
+
+    .app-header .tagline {
+      margin: var(--space-1) 0 0;
+      color: var(--color-text-muted);
+      font-size: 14px;
+    }
+
+    .app-main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: var(--space-6);
+    }
+
+    .screen-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-4);
+      margin-bottom: var(--space-4);
+    }
+
+    .screen-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    /* ==========================================================
+       Screens — exactly one visible at a time.
+       showScreen() (see script below) toggles .is-active.
+       ========================================================== */
+    .screen { display: none; }
+    .screen.is-active { display: block; }
+
+    .empty-state {
+      margin: 0;
+      padding: var(--space-6);
+      text-align: center;
+      color: var(--color-text-muted);
+      background: var(--color-surface);
+      border: 1px dashed var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
+    .deck-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <h1>Flashr</h1>
+    <p class="tagline">Build Decks, fill them with Cards, memorize them in self-graded review Sessions.</p>
+  </header>
+
+  <main class="app-main">
+
+    <!-- ========================================================
+         Screen 1 — Deck list (home)
+         Task 02 hooks: Save to file / Load from file controls.
+         Task 03 hooks: create / rename / delete decks, open a deck.
+         ======================================================== -->
+    <section id="screen-deck-list" class="screen is-active" aria-label="Deck list">
+      <div class="screen-head">
+        <h2>Decks</h2>
+        <!-- Task 03: "New deck" form/button hooks in here. -->
+        <!-- Task 02: Save / Load controls hook in here. -->
+      </div>
+      <p class="empty-state" id="deck-list-empty">No decks yet.</p>
+      <ul class="deck-list" id="deck-list"><!-- Task 03: deck rows render here. --></ul>
+    </section>
+
+    <!-- ========================================================
+         Screen 2 — Deck page
+         Task 04 hooks: deck name + rename, card table
+         (add / edit / delete / move Cards), Start review button,
+         back navigation.
+         ======================================================== -->
+    <section id="screen-deck-page" class="screen" aria-label="Deck page">
+      <div class="screen-head">
+        <h2 id="deck-page-title">Deck</h2>
+        <!-- Task 04: deck name, rename control, and Start review button hook in here. -->
+      </div>
+      <p class="empty-state" id="deck-page-empty">Deck is empty — add your first card.</p>
+      <!-- Task 04: card table renders here. -->
+    </section>
+
+    <!-- ========================================================
+         Screen 3 — Review view
+         Task 05 hooks: the Session loop. A Deck's Cards are
+         shuffled at the start of every Session (order is never
+         stored); the question side flips to the answer side; the
+         reviewer marks Got it / Missed it; the done screen shows
+         the Tally — held in memory only, never persisted.
+         ======================================================== -->
+    <section id="screen-review" class="screen" aria-label="Review view">
+      <div class="screen-head">
+        <h2>Review</h2>
+      </div>
+      <!-- Task 05: Session UI renders here. -->
+    </section>
+
+  </main>
+
+  <script>
+    "use strict";
+
+    /* ==========================================================
+       1. Schema v1 — the data model
+       ----------------------------------------------------------
+       `state` is the app's single in-memory record. It is kept as
+       plain data (object + arrays of objects with primitive
+       fields only) so it serializes losslessly with
+       JSON.stringify — flashr-data.json is the source of truth
+       and a future Rust build should read/write the same JSON.
+       ========================================================== */
+
+    const SCHEMA_VERSION = 1;
+
+    /** A fresh, empty v1 state. Serializable: plain objects and arrays only. */
+    function createEmptyState() {
+      return {
+        version: SCHEMA_VERSION,
+        decks: [],
+        cards: [],
+      };
+    }
+
+    /**
+     * The live in-memory state.
+     * Task 02 mirrors it to localStorage on every mutation;
+     * Task 03+ mutates it via deck/card operations.
+     */
+    const state = createEmptyState();
+
+    /* ==========================================================
+       2. Validation — schema / version gate
+       ----------------------------------------------------------
+       validateState() never throws. It returns either
+
+         { ok: true }                          a valid v1 payload, or
+         { ok: false, errors: [ ...strings ] } malformed input or a
+                                               wrong version.
+
+       Task 02 (Load from file) must JSON.parse the file, pass the
+       result here, and reject the load gracefully on ok === false.
+       ========================================================== */
+
+    function isPlainObject(value) {
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    }
+
+    function isNonEmptyString(value) {
+      return typeof value === "string" && value.trim().length > 0;
+    }
+
+    /** Best-effort printable form of any value, for error messages. */
+    function showValue(value) {
+      try {
+        const json = JSON.stringify(value);
+        return json === undefined ? String(value) : json;
+      } catch {
+        return String(value);
+      }
+    }
+
+    function typeName(value) {
+      if (value === null) return "null";
+      if (Array.isArray(value)) return "array";
+      return typeof value;
+    }
+
+    /** The actual checks. Returns a list of human-readable errors (possibly empty). */
+    function checkStateShape(candidate) {
+      const errors = [];
+
+      if (!isPlainObject(candidate)) {
+        return [`Schema must be a JSON object, got ${typeName(candidate)}.`];
+      }
+
+      // Version gate: strict equality — "1" (string) and 2 are both rejected.
+      if (candidate.version !== SCHEMA_VERSION) {
+        errors.push(
+          `Unsupported schema version ${showValue(candidate.version)}; ` +
+          `this build of Flashr only reads version ${SCHEMA_VERSION}.`
+        );
+      }
+
+      // Decks: { id, name } with non-empty strings; ids unique within the file.
+      const deckIds = new Set();
+      let decksArraySeen = false;
+      if (Array.isArray(candidate.decks)) {
+        decksArraySeen = true;
+        candidate.decks.forEach((deck, i) => {
+          if (!isPlainObject(deck)) {
+            errors.push(`decks[${i}]: expected an object.`);
+            return;
+          }
+          if (!isNonEmptyString(deck.id)) {
+            errors.push(`decks[${i}]: "id" must be a non-empty string.`);
+          } else if (deckIds.has(deck.id)) {
+            errors.push(`decks[${i}]: duplicate deck id ${showValue(deck.id)}.`);
+          } else {
+            deckIds.add(deck.id);
+          }
+          if (!isNonEmptyString(deck.name)) {
+            errors.push(`decks[${i}]: "name" must be a non-empty string.`);
+          }
+        });
+      } else {
+        errors.push(`"decks" must be an array, got ${typeName(candidate.decks)}.`);
+      }
+
+      // Cards: { id, deckId, question, answer }; both question and answer are
+      // required; a Card belongs to exactly one Deck.
+      const cardIds = new Set();
+      if (Array.isArray(candidate.cards)) {
+        candidate.cards.forEach((card, i) => {
+          if (!isPlainObject(card)) {
+            errors.push(`cards[${i}]: expected an object.`);
+            return;
+          }
+          if (!isNonEmptyString(card.id)) {
+            errors.push(`cards[${i}]: "id" must be a non-empty string.`);
+          } else if (cardIds.has(card.id)) {
+            errors.push(`cards[${i}]: duplicate card id ${showValue(card.id)}.`);
+          } else {
+            cardIds.add(card.id);
+          }
+          // Only cross-check deckId against known decks when the decks array
+          // itself was an array (avoids cascading errors on malformed decks).
+          if (!isNonEmptyString(card.deckId)) {
+            errors.push(`cards[${i}]: "deckId" must be a non-empty string.`);
+          } else if (decksArraySeen && !deckIds.has(card.deckId)) {
+            errors.push(`cards[${i}]: "deckId" ${showValue(card.deckId)} does not match any deck.`);
+          }
+          if (!isNonEmptyString(card.question)) {
+            errors.push(`cards[${i}]: "question" must be a non-empty string.`);
+          }
+          if (!isNonEmptyString(card.answer)) {
+            errors.push(`cards[${i}]: "answer" must be a non-empty string.`);
+          }
+        });
+      } else {
+        errors.push(`"cards" must be an array, got ${typeName(candidate.cards)}.`);
+      }
+
+      return errors;
+    }
+
+    /**
+     * Validate a candidate Flashr payload against schema v1.
+     * Fails gracefully: any input — null, strings, wrong versions,
+     * malformed entries — yields a clear rejection, never a crash.
+     *
+     * @param {*} candidate - usually a parsed JSON value.
+     * @returns {{ ok: true } | { ok: false, errors: string[] }}
+     */
+    function validateState(candidate) {
+      try {
+        const errors = checkStateShape(candidate);
+        return errors.length === 0 ? { ok: true } : { ok: false, errors };
+      } catch (err) {
+        // Belt-and-braces: unexpected throwables still degrade to a
+        // clear rejection instead of crashing the app.
+        const reason = err && err.message ? err.message : String(err);
+        return { ok: false, errors: [`Validation failed unexpectedly: ${reason}`] };
+      }
+    }
+
+    /* ==========================================================
+       3. Screens — the three containers
+       ----------------------------------------------------------
+       Deck list (home), Deck page, Review view. Exactly one is
+       visible at a time; showScreen() is the only switch.
+       Task 03+ calls it as deck/card/review operations drive
+       navigation.
+       ========================================================== */
+
+    const SCREEN_IDS = {
+      "deck-list": "screen-deck-list",
+      "deck-page": "screen-deck-page",
+      "review": "screen-review",
+    };
+
+    function showScreen(name) {
+      const targetId = SCREEN_IDS[name];
+      if (!targetId) {
+        console.warn(`Flashr: unknown screen "${name}".`);
+        return;
+      }
+      for (const screenId of Object.values(SCREEN_IDS)) {
+        const el = document.getElementById(screenId);
+        if (el) el.classList.toggle("is-active", screenId === targetId);
+      }
+    }
+
+    /* ==========================================================
+       4. Init + self-checks
+       ----------------------------------------------------------
+       The initial empty state must always validate and survive a
+       JSON round trip; if either fails, something in this file is
+       broken. Task 02 replaces this bootstrap with the real
+       load order: localStorage restore on open, explicit Load
+       always wins.
+       ========================================================== */
+
+    (function init() {
+      const check = validateState(state);
+      if (check.ok) {
+        console.info(`Flashr ready — schema v${SCHEMA_VERSION}, initial state OK.`);
+      } else {
+        console.error("Flashr: initial state failed validation:", check.errors);
+      }
+
+      const roundTrip = validateState(JSON.parse(JSON.stringify(state)));
+      if (!roundTrip.ok) {
+        console.error("Flashr: state is not JSON-serializable:", roundTrip.errors);
+      }
+    })();
+
+    // Debug/test handle for the console. Try, for example:
+    //   Flashr.validateState({ version: 2, decks: [], cards: [] })
+    //   Flashr.showScreen("review")
+    window.Flashr = { SCHEMA_VERSION, state, validateState, showScreen };
+  </script>
+</body>
+</html>
