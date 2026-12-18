@@ -20,6 +20,7 @@
     - Task 02  persistence: Save/Load flashr-data.json + localStorage mirror.
                DONE — see script section 4 ("Persistence") below.
     - Task 03  deck list behavior: create / rename / delete decks, open a deck.
+               DONE — see script section 5 ("Deck list") below.
     - Task 04  deck page behavior: card table — add / edit / delete / move Cards,
                start a review Session.
     - Task 05  review behavior: the Session loop — Shuffle at session start,
@@ -197,6 +198,79 @@
       color: var(--color-danger);
       font-size: 14px;
     }
+
+    /* ==========================================================
+       Deck list (Task 03) — create-deck form + deck rows.
+       ========================================================== */
+
+    .deck-list-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+    }
+
+    .new-deck-form {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .new-deck-form input[type="text"] {
+      font: inherit;
+      font-size: 14px;
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text);
+    }
+
+    .new-deck-form input[type="text"]:focus {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+
+    .deck-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      margin-bottom: var(--space-2);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+
+    .deck-row-name {
+      font-weight: 600;
+    }
+
+    .deck-row-count {
+      color: var(--color-text-muted);
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .deck-row-hint {
+      color: var(--color-text-muted);
+      font-size: 13px;
+    }
+
+    .deck-row-actions {
+      margin-left: auto;
+      display: flex;
+      gap: var(--space-2);
+    }
+
+    .btn-danger {
+      color: var(--color-danger);
+    }
+
+    .btn-danger:hover {
+      border-color: var(--color-danger);
+      color: var(--color-danger);
+    }
   </style>
 </head>
 <body>
@@ -216,23 +290,33 @@
          Task 02: Save to file / Load from file controls are live
          here (plain anchor download + <input type="file"> — no
          File System Access API, works over file://).
-         Task 03 hooks: create / rename / delete decks, open a deck.
+         Task 03: create / rename / delete deck rows render here;
+         "Open" is an honest placeholder until Task 04.
          ======================================================== -->
     <section id="screen-deck-list" class="screen is-active" aria-label="Deck list">
       <div class="screen-head">
         <h2>Decks</h2>
-        <!-- Task 03: "New deck" form/button hooks in here. -->
-        <!-- Task 02: Save / Load controls (live). -->
-        <div class="data-controls">
-          <button type="button" id="save-to-file" class="btn btn-primary">Save to file</button>
-          <button type="button" id="load-from-file" class="btn">Load from file</button>
-          <input type="file" id="load-from-file-input" accept=".json,application/json" hidden>
+        <!-- Task 03: create-deck form; Task 02: Save / Load controls. -->
+        <div class="deck-list-controls">
+          <form id="new-deck-form" class="new-deck-form">
+            <input type="text" id="new-deck-name" placeholder="New deck name"
+                   aria-label="New deck name" autocomplete="off">
+            <button type="submit" class="btn btn-primary" id="new-deck-submit">New deck</button>
+          </form>
+          <!-- Task 02: Save / Load controls (live). -->
+          <div class="data-controls">
+            <button type="button" id="save-to-file" class="btn btn-primary">Save to file</button>
+            <button type="button" id="load-from-file" class="btn">Load from file</button>
+            <input type="file" id="load-from-file-input" accept=".json,application/json" hidden>
+          </div>
         </div>
       </div>
-      <!-- Task 02: user-visible error banner for failed loads (malformed / wrong-version files). -->
+      <!-- Task 02: user-visible error banner — failed loads (Task 02) and
+           rejected deck operations (Task 03) surface here. -->
       <p class="data-error" id="data-error" role="alert" hidden></p>
       <p class="empty-state" id="deck-list-empty">No decks yet.</p>
-      <ul class="deck-list" id="deck-list"><!-- Task 03: deck rows render here. --></ul>
+      <ul class="deck-list" id="deck-list"><!-- Task 03: deck rows render here
+        (name, card count, Open / Rename / Delete). --></ul>
     </section>
 
     <!-- ========================================================
@@ -597,6 +681,7 @@
       applyLoadedState(parsed);
       markSaved(); // an explicit load wins: state now matches the file
       mirrorSave(); // keep the convenience mirror in sync
+      renderDeckList(); // Task 03: the deck list reflects what was loaded
       return { ok: true };
     }
 
@@ -672,8 +757,10 @@
     /* ---- The one mutation path ---- */
 
     /**
-     * The minimal programmatic mutation path (no mutation UI exists
-     * yet — Task 03+ deck/card operations go through here):
+     * The minimal programmatic mutation path — every deck operation
+     * (Task 03) goes through here, and so will every card/review
+     * operation (Task 04+), so dirty tracking and the localStorage
+     * mirror keep working:
      *
      *   Flashr.mutate((s) => { s.decks.push({ id: "<uuid>", name: "..." }); });
      *
@@ -720,7 +807,304 @@
     })();
 
     /* ==========================================================
-       5. Init + self-checks
+       5. Deck list (Task 03) — create / rename / delete decks
+       ----------------------------------------------------------
+       First real mutations of `state`: every deck operation goes
+       through the single mutate() path from section 4, so dirty
+       tracking and the localStorage mirror keep working.
+
+       Name-uniqueness rule (create AND rename, identical):
+       trim the name, then compare case-insensitively against
+       every other deck — so "BIO" and " bio " are the same name.
+       The stored name is the trimmed form the user typed (" BIO "
+       becomes "BIO"); a deck's id never changes on rename.
+
+       Ids come from crypto.randomUUID() when available (a secure-
+       context API — file:// counts as secure in Chromium; verified
+       over file:// in the Task 03 headless harness) with a small
+       UUID-shaped fallback generator otherwise. Ids are unique
+       and stable for the life of the deck.
+
+       Delete guards itself with the native confirm() (v1 decision)
+       and cascades — a deleted Deck takes its Cards with it
+       (PLAN.md, Deck operations). Rename asks via prompt() at the
+       UI edge; the operations themselves are pure, so they can be
+       driven and tested programmatically through Flashr.
+       ========================================================== */
+
+    /** The comparison key for deck-name uniqueness: trim, then casefold. */
+    function deckNameKey(name) {
+      return String(name).trim().toLowerCase();
+    }
+
+    /**
+     * Find an existing deck whose name matches `name` under the
+     * uniqueness rule, optionally excluding one deck (so renaming a
+     * deck never collides with itself).
+     *
+     * @param {string} name
+     * @param {string} [excludeId] - deck id to skip.
+     * @returns {object|null} the colliding deck, or null.
+     */
+    function findDeckByName(name, excludeId) {
+      const key = deckNameKey(name);
+      for (const deck of state.decks) {
+        if (deck.id === excludeId) continue;
+        if (deckNameKey(deck.name) === key) return deck;
+      }
+      return null;
+    }
+
+    /**
+     * Generate a unique, stable id for a new Deck (and later a Card).
+     * Prefers crypto.randomUUID(); falls back to a UUID-shaped random
+     * hex string when it is unavailable or throws.
+     */
+    function makeId() {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        try {
+          return crypto.randomUUID();
+        } catch {
+          // Fall through to the fallback below.
+        }
+      }
+      // Fallback: UUID-shaped random hex. Collision risk is negligible
+      // for a single-user, single-file app.
+      const hex = (n) => {
+        let s = "";
+        for (let i = 0; i < n; i += 1) {
+          s += "0123456789abcdef"[Math.floor(Math.random() * 16)];
+        }
+        return s;
+      };
+      return `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
+    }
+
+    /** How many Cards belong to a deck (0 until Task 04 adds cards). */
+    function countCardsInDeck(deckId) {
+      let n = 0;
+      for (const card of state.cards) {
+        if (card.deckId === deckId) n += 1;
+      }
+      return n;
+    }
+
+    /**
+     * Create a Deck with a unique name; it starts empty.
+     *
+     * @param {string} name
+     * @returns {{ ok: true, deck: object } | { ok: false, error: string }}
+     */
+    function createDeck(name) {
+      if (!isNonEmptyString(name)) {
+        return { ok: false, error: "Deck name cannot be empty." };
+      }
+      const trimmed = name.trim();
+      const dupe = findDeckByName(trimmed);
+      if (dupe) {
+        return {
+          ok: false,
+          error:
+            `A deck named "${dupe.name}" already exists — ` +
+            `deck names are unique, ignoring case and surrounding spaces.`,
+        };
+      }
+      const deck = { id: makeId(), name: trimmed };
+      mutate((s) => { s.decks.push(deck); });
+      renderDeckList();
+      return { ok: true, deck };
+    }
+
+    /**
+     * Rename a Deck. Re-validates uniqueness under the same rules as
+     * create; the deck keeps its id, so its Cards keep their deckId.
+     * Renaming to the identical (trimmed) name is a no-op and does
+     * not dirty the state.
+     *
+     * @param {string} id
+     * @param {string} name
+     * @returns {{ ok: true, deck: object } | { ok: false, error: string }}
+     */
+    function renameDeck(id, name) {
+      const deck = state.decks.find((d) => d.id === id);
+      if (!deck) return { ok: false, error: "That deck no longer exists." };
+      if (!isNonEmptyString(name)) {
+        return { ok: false, error: "Deck name cannot be empty." };
+      }
+      const trimmed = name.trim();
+      const dupe = findDeckByName(trimmed, id);
+      if (dupe) {
+        return {
+          ok: false,
+          error:
+            `A deck named "${dupe.name}" already exists — ` +
+            `deck names are unique, ignoring case and surrounding spaces.`,
+        };
+      }
+      if (deck.name === trimmed) return { ok: true, deck };
+      mutate((s) => {
+        const d = s.decks.find((x) => x.id === id);
+        if (d) d.name = trimmed;
+      });
+      renderDeckList();
+      return { ok: true, deck };
+    }
+
+    /**
+     * Delete a Deck — asks for confirmation first (native confirm(),
+     * acceptable for v1) and cascades: the deck's Cards are deleted
+     * with it. Declining the confirm is a no-op.
+     *
+     * @param {string} id
+     * @returns {{ ok: true } | { ok: false, cancelled: true } | { ok: false, error: string }}
+     */
+    function deleteDeck(id) {
+      const deck = state.decks.find((d) => d.id === id);
+      if (!deck) return { ok: false, error: "That deck no longer exists." };
+      const cardCount = countCardsInDeck(id);
+      const message =
+        (cardCount > 0
+          ? `Delete deck "${deck.name}" and its ${cardCount} card${cardCount === 1 ? "" : "s"}?`
+          : `Delete deck "${deck.name}"?`) +
+        " This cannot be undone.";
+      const confirmed = window.confirm(message);
+      if (!confirmed) return { ok: false, cancelled: true };
+      mutate((s) => {
+        s.decks = s.decks.filter((d) => d.id !== id);
+        s.cards = s.cards.filter((c) => c.deckId !== id); // cascade
+      });
+      renderDeckList();
+      return { ok: true };
+    }
+
+    /* ---- Rendering: deck rows + empty-state toggle ---- */
+
+    /** Build one deck row: name, card count, hint slot, Open/Rename/Delete. */
+    function buildDeckRow(deck) {
+      const li = document.createElement("li");
+      li.className = "deck-row";
+      li.setAttribute("data-deck-id", deck.id);
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "deck-row-name";
+      nameEl.textContent = deck.name; // textContent — names are never HTML
+
+      const countEl = document.createElement("span");
+      countEl.className = "deck-row-count";
+      const n = countCardsInDeck(deck.id);
+      countEl.textContent = n === 1 ? "1 card" : `${n} cards`;
+
+      const hintEl = document.createElement("span");
+      hintEl.className = "deck-row-hint";
+      hintEl.setAttribute("role", "status");
+
+      const actions = document.createElement("span");
+      actions.className = "deck-row-actions";
+      for (const [action, label, extraClass] of [
+        ["open", "Open", ""],
+        ["rename", "Rename", ""],
+        ["delete", "Delete", "btn-danger"],
+      ]) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = ("btn " + extraClass).trim();
+        btn.setAttribute("data-action", action);
+        btn.textContent = label;
+        if (action === "open") btn.title = "The deck page arrives in Task 04";
+        actions.appendChild(btn);
+      }
+
+      li.append(nameEl, countEl, hintEl, actions);
+      return li;
+    }
+
+    /** Find a rendered deck row by deck id (no selector-escaping edge cases). */
+    function findDeckRow(id) {
+      const list = document.getElementById("deck-list");
+      if (!list) return null;
+      for (const row of list.children) {
+        if (row.getAttribute("data-deck-id") === id) return row;
+      }
+      return null;
+    }
+
+    /** Rebuild the deck list: rows + empty-state toggle. Idempotent. */
+    function renderDeckList() {
+      const list = document.getElementById("deck-list");
+      const empty = document.getElementById("deck-list-empty");
+      if (!list) return;
+      while (list.firstChild) list.removeChild(list.firstChild);
+      if (empty) empty.hidden = state.decks.length > 0;
+      for (const deck of state.decks) {
+        list.appendChild(buildDeckRow(deck));
+      }
+    }
+
+    /** Placeholder for Task 04: navigating into a Deck. Honest, not fake. */
+    function openDeck(id) {
+      const deck = state.decks.find((d) => d.id === id);
+      if (!deck) return;
+      console.info(
+        `Flashr: opening deck "${deck.name}" — the deck page arrives in Task 04.`
+      );
+      const row = findDeckRow(id);
+      const hint = row && row.querySelector(".deck-row-hint");
+      if (hint) hint.textContent = "Opening a deck arrives in Task 04.";
+    }
+
+    /** Rename via the native prompt() at the UI edge (null = cancelled). */
+    function promptRenameDeck(id) {
+      const deck = state.decks.find((d) => d.id === id);
+      if (!deck) return;
+      const answer = window.prompt(`Rename deck "${deck.name}" — new name:`, deck.name);
+      if (answer === null) return; // cancelled
+      const result = renameDeck(id, answer);
+      if (!result.ok) showDataError(result.error);
+    }
+
+    /* ---- Wire up the deck-list controls (Task 03) ---- */
+
+    (function wireDeckListControls() {
+      const form = document.getElementById("new-deck-form");
+      const nameInput = document.getElementById("new-deck-name");
+
+      if (form && nameInput) {
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const result = createDeck(nameInput.value);
+          if (result.ok) {
+            nameInput.value = "";
+            nameInput.focus();
+          } else {
+            showDataError(result.error); // shared error banner
+          }
+        });
+      }
+
+      const list = document.getElementById("deck-list");
+      if (list) {
+        // One delegated listener survives row rebuilds.
+        list.addEventListener("click", (event) => {
+          const button = event.target.closest("button[data-action]");
+          if (!button || !list.contains(button)) return;
+          const row = button.closest(".deck-row");
+          if (!row) return;
+          const id = row.getAttribute("data-deck-id");
+          const action = button.getAttribute("data-action");
+          if (action === "open") {
+            openDeck(id);
+          } else if (action === "rename") {
+            promptRenameDeck(id);
+          } else if (action === "delete") {
+            const result = deleteDeck(id); // confirms internally
+            if (!result.ok && !result.cancelled) showDataError(result.error);
+          }
+        });
+      }
+    })();
+
+    /* ==========================================================
+       6. Init + self-checks
        ----------------------------------------------------------
        The initial empty state must always validate and survive a
        JSON round trip; if either fails, something in this file is
@@ -733,6 +1117,10 @@
        forbids it): flashr-data.json stays the source of truth the
        user loads/saves deliberately. A missing, unreadable, or
        corrupt mirror is simply ignored — the app starts empty.
+
+       Task 03: renderDeckList() at the end syncs the deck rows and
+       the empty state with whatever state was restored (or the
+       empty start state).
        ========================================================== */
 
     (function init() {
@@ -755,12 +1143,15 @@
         markSaved(); // a mirror restore counts as a load — open clean
       }
       updateUnsavedIndicator(); // safety: the indicator starts hidden
+      renderDeckList(); // Task 03: sync deck rows + empty state with state
     })();
 
     // Debug/test handle for the console. Try, for example:
     //   Flashr.validateState({ version: 2, decks: [], cards: [] })
     //   Flashr.showScreen("review")
-    //   Flashr.mutate((s) => { s.decks.push({ id: "d1", name: "Test" }) })
+    //   Flashr.createDeck("Biology 101")
+    //   Flashr.renameDeck("<deck id>", "Anatomy")
+    //   Flashr.deleteDeck("<deck id>")   // asks confirm() first
     //   Flashr.isDirty()
     window.Flashr = {
       SCHEMA_VERSION,
@@ -776,6 +1167,15 @@
       isDirty,
       SAVE_FILENAME,
       STORAGE_KEY,
+      // Deck operations (Task 03):
+      makeId,
+      deckNameKey,
+      createDeck,
+      renameDeck,
+      deleteDeck,
+      countCardsInDeck,
+      openDeck,
+      renderDeckList,
     };
   </script>
 </body>
