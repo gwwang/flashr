@@ -2,7 +2,7 @@
 """Run every Flashr regression harness, in task order, and summarize.
 
 Usage:
-    python3 tests/run_all.py            # run task02 through task06
+    python3 tests/run_all.py            # run task02 through task10
     python3 tests/run_all.py task05     # run selected harnesses only
     python3 tests/run_all.py task04 task06
 
@@ -23,7 +23,7 @@ if sys.version_info < (3, 9):
              "this interpreter is " + sys.version.split()[0])
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
-ALL = ["task02", "task03", "task04", "task05", "task06"]
+ALL = ["task02", "task03", "task04", "task05", "task06", "task10"]
 
 
 def main():

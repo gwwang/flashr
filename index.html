@@ -32,7 +32,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Task 10: viewport-fit=cover lets the app run edge-to-edge on
+       notched phones; the .app-header/.app-main safe-area padding
+       below keeps content clear of the insets. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Flashr</title>
   <style>
     /* ==========================================================
@@ -83,6 +86,14 @@
       background: var(--color-surface);
       border-bottom: 1px solid var(--color-border);
       padding: var(--space-4) var(--space-6);
+      /* Task 10: keep the header clear of the notch/status bar when
+         the page runs edge-to-edge (viewport-fit=cover). env()
+         resolves to 0 where there is no inset, so desktop is
+         unchanged; browsers without env() support drop these
+         declarations and keep the shorthand above. */
+      padding-top: calc(var(--space-4) + env(safe-area-inset-top));
+      padding-left: calc(var(--space-6) + env(safe-area-inset-left));
+      padding-right: calc(var(--space-6) + env(safe-area-inset-right));
     }
 
     .app-header h1 {
@@ -101,6 +112,13 @@
       max-width: 860px;
       margin: 0 auto;
       padding: var(--space-6);
+      /* Task 10: safe-area insets — left/right for landscape notches,
+         bottom for the home indicator (the top inset belongs to the
+         header; main sits below it). Same fallback pattern as
+         .app-header: the shorthand above wins where env() is unknown. */
+      padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+      padding-left: calc(var(--space-6) + env(safe-area-inset-left));
+      padding-right: calc(var(--space-6) + env(safe-area-inset-right));
     }
 
     .screen-head {
@@ -510,6 +528,167 @@
       align-items: center;
       gap: var(--space-2);
     }
+
+    /* ==========================================================
+       Task 10 — mobile pass: everything below the ~640px
+       breakpoint. Ethan uses Flashr on his phone, so phones get
+       a stacked card list instead of the table, 16px form fields
+       (iOS Safari zooms the page when a focused field is
+       smaller), ≥44px touch targets, wrapped rows, and a review
+       layout sized for thumbs. Desktop (wider than the
+       breakpoint) is untouched.
+       ========================================================== */
+    @media (max-width: 640px) {
+      /* --- form fields: 16px kills iOS zoom-on-focus --- */
+      .new-deck-form input[type="text"],
+      .add-card-form input[type="text"],
+      .add-card-form textarea,
+      .card-table input[type="text"],
+      .card-table textarea,
+      .card-table select {
+        font-size: 16px;
+        padding: var(--space-2) var(--space-3);
+      }
+
+      /* --- touch targets: every button is at least 44px tall --- */
+      .btn {
+        min-height: 44px;
+        padding: var(--space-2) var(--space-3);
+      }
+
+      /* --- screen heads wrap instead of squeezing --- */
+      .screen-head {
+        flex-wrap: wrap;
+        row-gap: var(--space-3);
+      }
+
+      /* --- deck list: the new-deck form gets its own line and the
+         name field fills it; row actions drop below when tight --- */
+      .new-deck-form {
+        flex: 1 1 100%;
+      }
+
+      .new-deck-form input[type="text"] {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .deck-row {
+        flex-wrap: wrap;
+      }
+
+      /* --- the card table becomes a stacked card list ---
+         Same DOM — the deck page still builds <tr>/<td> rows — but
+         every table box lays out as a block: the <thead> hides,
+         each card is its own bordered block with question over
+         answer over the action row, and edit-mode fields stack
+         inside the card. Desktop keeps the real table. */
+      .card-table {
+        border: none;
+        background: transparent;
+      }
+
+      .card-table thead {
+        display: none;
+      }
+
+      .card-table,
+      .card-table tbody,
+      .card-table tr,
+      .card-table td {
+        display: block;
+        width: 100%;
+      }
+
+      .card-table tr {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        padding: var(--space-3);
+        margin-bottom: var(--space-3);
+      }
+
+      .card-table tbody tr:last-child {
+        margin-bottom: 0;
+      }
+
+      .card-table td {
+        padding: var(--space-1) 0;
+        border-bottom: none;
+        /* a long unbroken string must not blow out the card */
+        overflow-wrap: anywhere;
+      }
+
+      /* The desktop table labels its columns with the <thead>;
+         stacked cards label each block instead — the review card
+         labels its sides the same way. Edit-mode cells carry the
+         same classes, so the edit fields get labeled too. */
+      .card-table .card-question::before,
+      .card-table .card-answer::before {
+        display: block;
+        margin-bottom: 2px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--color-text-muted);
+      }
+
+      .card-table .card-question::before { content: "Question"; }
+      .card-table .card-answer::before { content: "Answer"; }
+
+      /* --- action row: buttons share the card's width --- */
+      .card-table .card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        text-align: left;
+        margin-top: var(--space-2);
+        padding-top: var(--space-2);
+        border-top: 1px solid var(--color-border);
+      }
+
+      .card-table .card-actions .btn {
+        margin-left: 0; /* the gap above spaces them now */
+        flex: 1;
+      }
+
+      .card-table .card-actions select {
+        flex: 1 1 100%; /* move mode: the deck picker gets its own row */
+        min-width: 0;
+      }
+
+      /* --- review view: sized for the hand --- */
+      .review-meta {
+        flex-wrap: wrap;
+        row-gap: var(--space-1);
+      }
+
+      .review-card {
+        padding: var(--space-6) var(--space-4);
+        min-height: 160px;
+      }
+
+      .review-card-text {
+        font-size: 20px;
+      }
+
+      /* Flip, Got it, Missed it become thumb-sized: each action
+         button fills its share of the row. */
+      .review-actions {
+        gap: var(--space-3);
+      }
+
+      .review-actions .btn {
+        flex: 1;
+        min-height: 48px;
+        font-size: 16px;
+      }
+
+      .review-toolbar .btn {
+        flex: 1;
+      }
+    }
   </style>
 </head>
 <body>
@@ -538,8 +717,11 @@
         <!-- Task 03: create-deck form; Task 02: Save / Load controls. -->
         <div class="deck-list-controls">
           <form id="new-deck-form" class="new-deck-form">
+            <!-- Task 10: phone keyboard hints — words for a name, the
+                 Return key submits (creates the deck). -->
             <input type="text" id="new-deck-name" placeholder="New deck name"
-                   aria-label="New deck name" autocomplete="off">
+                   aria-label="New deck name" autocomplete="off"
+                   autocapitalize="words" enterkeyhint="go">
             <button type="submit" class="btn btn-primary" id="new-deck-submit">New deck</button>
           </form>
           <!-- Task 02: Save / Load controls (live). -->
@@ -584,12 +766,16 @@
       <!-- Task 04: add-card form — question and answer are both required.
            Task 07: the answer is a textarea for multi-line answers;
            Enter inside it inserts a newline, the Add card button submits.
-           Task 09: fields stack vertically — Question over Answer. -->
+           Task 09: fields stack vertically — Question over Answer.
+           Task 10: phone keyboard hints (sentences; the question field's
+           Return key submits the form, same as on desktop). -->
       <form id="add-card-form" class="add-card-form">
         <input type="text" id="add-card-question" placeholder="Question"
-               aria-label="Question" autocomplete="off">
+               aria-label="Question" autocomplete="off"
+               autocapitalize="sentences" enterkeyhint="go">
         <textarea id="add-card-answer" rows="2" placeholder="Answer"
-                  aria-label="Answer" autocomplete="off"></textarea>
+                  aria-label="Answer" autocomplete="off"
+                  autocapitalize="sentences"></textarea>
         <button type="submit" class="btn btn-primary" id="add-card-submit">Add card</button>
       </form>
       <p class="empty-state" id="deck-page-empty">Deck is empty — add your first card.</p>
@@ -1646,15 +1832,21 @@
 
       if (editingCardId === card.id) {
         // Edit mode: inputs replace the text; Save/Cancel decide.
+        // Task 10: the cells carry the same card-question/card-answer
+        // classes as normal mode, so the stacked (mobile) layout
+        // labels the edit fields too.
         const qCell = document.createElement("td");
+        qCell.className = "card-question";
         const qInput = document.createElement("input");
         qInput.type = "text";
         qInput.className = "card-edit-question";
         qInput.value = card.question;
         qInput.setAttribute("aria-label", "Question");
+        qInput.setAttribute("autocapitalize", "sentences"); // Task 10: phone keyboards
         qCell.appendChild(qInput);
 
         const aCell = document.createElement("td");
+        aCell.className = "card-answer";
         // Task 07: textarea (not input) so multi-line answers can be
         // edited without collapsing; plain Enter = newline inside it.
         const aInput = document.createElement("textarea");
@@ -1662,6 +1854,7 @@
         aInput.className = "card-edit-answer";
         aInput.value = card.answer;
         aInput.setAttribute("aria-label", "Answer");
+        aInput.setAttribute("autocapitalize", "sentences"); // Task 10: phone keyboards
         aCell.appendChild(aInput);
 
         const actions = document.createElement("td");
