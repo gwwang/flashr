@@ -18,6 +18,8 @@ Acceptance criteria mapped:
   Task 07 multi-line answers: textarea input,
       pre-wrap display, edit keyboard rule,
       save/load round trip                       -> t8-multiline
+  Task 09 stacked add-card form: Question over
+      Answer, submit below, at two widths        -> t9-stack-layout
   (integration) card ops survive a reload         -> t7a/t7b
 """
 import os, re, shutil, subprocess, sys, tempfile
@@ -38,6 +40,11 @@ CHROME = os.environ.get("FLASHR_CHROME", "/Applications/Google Chrome.app/Conten
 SCRATCH = os.environ.get("FLASHR_SCRATCH") or os.path.join(tempfile.gettempdir(), "flashr-harness-task04")
 APP = os.path.join(REPO, "index.html")
 WORK = os.path.join(SCRATCH, "harness")
+
+# Task 09: the CDP driver (tests/cdp.py) gives us a true phone-width
+# viewport — headless Chrome clamps --window-size to a 500px minimum.
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, os.pardir)))
+from cdp import run_page
 
 APP_HTML = open(APP, encoding="utf-8").read()
 
@@ -686,6 +693,57 @@ SCENARIOS["t8-multiline"] = r"""
     });
 """
 
+# --------------------------------------------- Task 09: stacked form ----
+SCENARIOS["t9-stack-layout"] = r"""
+    // Task 09: the add-card form stacks Question over Answer with the
+    // submit button underneath, at every viewport width. Geometry is
+    // checked here; main() runs this scenario at two window sizes
+    // (desktop + phone) to cover both sides of the acceptance rule.
+    const loaded = F.loadFromText(JSON.stringify(SAMPLE));
+    check("setup loaded", loaded.ok === true);
+    F.openDeck("d-bio");
+
+    const form = document.getElementById("add-card-form");
+    const q = document.getElementById("add-card-question");
+    const a = document.getElementById("add-card-answer");
+    const btn = document.getElementById("add-card-submit");
+    check("form lays out as a column",
+      getComputedStyle(form).flexDirection === "column",
+      "flex-direction: " + getComputedStyle(form).flexDirection);
+
+    const qr = q.getBoundingClientRect();
+    const ar = a.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    check("viewport is the width this run was launched with",
+      vw === __VW__, "innerWidth " + vw + ", expected " + __VW__);
+    check("question input spans the form width",
+      qr.width > 0 && Math.abs(qr.width - form.clientWidth) <= 2,
+      "q width " + qr.width + " vs form " + form.clientWidth + " (vw " + vw + ")");
+    check("answer textarea sits BELOW the question",
+      ar.top >= qr.bottom - 1,
+      "q bottom " + qr.bottom + " vs a top " + ar.top);
+    check("answer shares the question's left edge",
+      Math.abs(ar.left - qr.left) <= 1,
+      "q left " + qr.left + " vs a left " + ar.left);
+    check("submit button sits below the answer",
+      br.top >= ar.bottom - 1,
+      "a bottom " + ar.bottom + " vs btn top " + br.top);
+    check("fields + button stay inside the viewport",
+      qr.right <= vw + 1 && ar.right <= vw + 1 && br.right <= vw + 1,
+      "vw " + vw);
+
+    // The layout change did not break behavior: form still submits.
+    // (SAMPLE holds 3 cards total: 2 in d-bio + 1 in d-chem.)
+    forceClean();
+    q.value = "Q-stack"; a.value = "A-stack";
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    check("stacked form still submits",
+      F.state.cards.length === 4 && rowQs()[2] === "Q-stack" &&
+      q.value === "" && a.value === "");
+    finish();
+"""
+
 # --------------------------------------- integration: reload round trip ----
 SCENARIOS["t7a-mutate"] = r"""
     const a = F.createDeck("Deck A");
@@ -729,9 +787,12 @@ SCENARIOS["t7b-restore"] = r"""
 """
 
 
-def build(name):
+def build(name, subs=None):
     html = APP_HTML
-    inject = "<script>\n(function () {\n" + PREAMBLE + SCENARIOS[name] + "\n})();\n</script>\n</body>"
+    scenario = SCENARIOS[name]
+    for token, value in (subs or {}).items():
+        scenario = scenario.replace(token, value)
+    inject = "<script>\n(function () {\n" + PREAMBLE + scenario + "\n})();\n</script>\n</body>"
     assert html.count("</body>") == 1
     html = html.replace("</body>", inject, 1)
     path = os.path.join(WORK, name + ".html")
@@ -795,6 +856,31 @@ def main():
         page = build(name)
         stdout, _ = run_chrome(page, os.path.join(WORK, f"profile-{name}"))
         all_ok &= report(name, parse_results(stdout))
+
+    # Task 09: stacked-form geometry must hold at desktop AND phone
+    # widths. Both runs go through the CDP driver (tests/cdp.py),
+    # which overrides device metrics: headless Chrome clamps
+    # --window-size to a 500px minimum, so a 375px viewport is
+    # unreachable with launch flags alone.
+    for size_label, width, height in [("1280x900", 1280, 900),
+                                      ("375x800", 375, 800)]:
+        page = build("t9-stack-layout", subs={"__VW__": str(width)})
+        profile = os.path.join(WORK, f"profile-t9-{size_label}")
+        if os.path.exists(profile):
+            shutil.rmtree(profile)
+        try:
+            text = run_page(page, width, height, profile, CHROME,
+                            expression="document.getElementById('test-results').textContent",
+                            wait_for="document.getElementById('test-results') !== null")
+        except Exception as exc:
+            print(f"\n== t9-stack-layout @ {size_label}: CDP driver error ==")
+            print("  FAIL | " + str(exc))
+            all_ok = False
+            continue
+        lines = [ln for ln in text.splitlines()
+                 if ln.strip() and not ln.startswith("TESTRESULTS")
+                 and ln.strip() != "END-TESTRESULTS"]
+        all_ok &= report(f"t9-stack-layout @ {size_label}", lines or None)
 
     # Two page loads sharing one profile: card ops in load 1, mirror
     # restore + render in load 2 (persistence integration).

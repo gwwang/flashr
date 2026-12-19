@@ -279,11 +279,14 @@
        move controls. Reuses .btn / .data-error / .empty-state.
        ========================================================== */
 
+    /* Task 09: stacked layout — Question on top, Answer directly below,
+       submit underneath. Was a row flex with side-by-side fields
+       ("looked funky", per Will 2026-12-19); applies at all widths. */
     .add-card-form {
       display: flex;
-      align-items: center;
+      flex-direction: column;
+      align-items: stretch;
       gap: var(--space-2);
-      flex-wrap: wrap;
       margin-bottom: var(--space-4);
     }
 
@@ -296,7 +299,7 @@
       border-radius: var(--radius-sm);
       background: var(--color-surface);
       color: var(--color-text);
-      flex: 1 1 180px;
+      width: 100%;
       min-width: 0;
     }
 
@@ -304,6 +307,12 @@
     .add-card-form textarea:focus {
       outline: 2px solid var(--color-accent);
       outline-offset: 1px;
+    }
+
+    /* Task 09: the submit sits under the fields, right-aligned —
+       compact like the app's other buttons, not a full-width slab. */
+    .add-card-form #add-card-submit {
+      align-self: flex-end;
     }
 
     /* Task 07: the answer textarea grows downward, never sideways. */
@@ -574,7 +583,8 @@
       <p class="data-error" id="deck-page-error" role="alert" hidden></p>
       <!-- Task 04: add-card form — question and answer are both required.
            Task 07: the answer is a textarea for multi-line answers;
-           Enter inside it inserts a newline, the Add card button submits. -->
+           Enter inside it inserts a newline, the Add card button submits.
+           Task 09: fields stack vertically — Question over Answer. -->
       <form id="add-card-form" class="add-card-form">
         <input type="text" id="add-card-question" placeholder="Question"
                aria-label="Question" autocomplete="off">
